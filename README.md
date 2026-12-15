@@ -1,0 +1,92 @@
+# DDJ-RZX Reverse Engineering Notes
+
+Independent, unofficial research notes on the Pioneer DJ **DDJ-RZX**
+controller/mixer, written from static and dynamic analysis of the
+unit's publicly-downloadable firmware updater and live, read-only
+observation of a personally-owned unit. The goal is **interoperability
+and preservation** - understanding the control surface, network
+protocols, and platform well enough that third-party software
+(Mixxx-style open mappings, home-brew tools, long-term preservation
+efforts) can support this hardware, and so this knowledge doesn't
+disappear if official support ever ends.
+
+This repository follows the same spirit as other community hardware
+research projects for Pioneer DJ / AlphaTheta gear, such as
+[xdj-rx-tools](https://github.com/thomas-alrek/xdj-rx-tools) for the
+XDJ-RX.
+
+## Legal / safety notice
+
+- **This is not affiliated with, endorsed by, or sponsored by Pioneer
+  DJ, AlphaTheta Corporation, or any of their subsidiaries.** "DDJ-RZX"
+  and "Pioneer DJ" are trademarks of their respective owners, used
+  here only to identify the hardware this research describes.
+- **No Pioneer/AlphaTheta firmware, firmware contents, binaries, or
+  decryption keys are included in this repository**, in any form -
+  no extracted strings, no disassembly listings, no binary excerpts,
+  no container images, no passwords or password hashes pulled from
+  the device. Everything here is *original, hand-written description*
+  of how the hardware and its protocols behave, produced by the
+  authors from their own analysis.
+- To follow anything in here that touches the firmware itself (e.g.
+  the decryption notes), **you download the official firmware update
+  from Pioneer DJ's own site yourself**, and you are expected to have
+  your own lawful way to decrypt it (see
+  [`docs/firmware-decryption.md`](docs/firmware-decryption.md)) - this
+  project does not provide that key.
+- Everything here was produced against hardware the authors legally
+  own, for the purpose of **interoperability** (building/enabling
+  third-party control software) and **preservation** (documenting how
+  the device works before any of this knowledge is lost). This is the
+  same legal basis long-recognized for reverse-engineering consumer
+  hardware for interoperability (e.g. 17 U.S.C. §1201(f) in the US).
+- If you build or run anything based on these notes, **do it only on
+  hardware you own**, and understand that interacting with the
+  device's serial console, test modes, or network services as
+  described here can leave it in an unexpected state. The authors
+  take no responsibility for damage to your own equipment.
+- This project does **not** help anyone defeat copy protection on
+  purchased media, access someone else's hardware without permission,
+  or recover someone else's credentials. It is about making your own,
+  legally-owned DJ controller more open.
+
+## What's in here
+
+| Doc | Covers |
+|---|---|
+| [`docs/hardware-overview.md`](docs/hardware-overview.md) | The two-SoC architecture (AM335x "RTOS" side + i.MX6 "Linux/GUI" side), the panel micro, DSP, and how they fit together |
+| [`docs/midi-mapping.md`](docs/midi-mapping.md) | The controller's MIDI control-surface mapping - pads, jogs, mixer, FX, touch screens, view/LED controls |
+| [`docs/network-protocol.md`](docs/network-protocol.md) | The USB-network link, its ports, and the `PDJ-Netsearch` device-discovery beacon |
+| [`docs/screen-protocol.md`](docs/screen-protocol.md) | **Fully solved and confirmed on hardware**: the per-screen image wire protocol, including a working recipe for driving all three screens independently of any official software |
+| [`docs/security-handshake.md`](docs/security-handshake.md) | The host-authentication handshake used by DJ software talking to the unit over MIDI SysEx - documented for interoperability, cross-confirmed by two independent reverse-engineering efforts |
+| [`docs/audio-routing.md`](docs/audio-routing.md) | How External Mixer Mode routes USB audio channels, and how the unit presents itself as an audio device to Windows |
+| [`docs/test-mode.md`](docs/test-mode.md) | The factory/service diagnostic menu found in the RTOS firmware, and how the unit decides whether to boot into it |
+| [`docs/shell-access.md`](docs/shell-access.md) | The Linux side's serial-console login path - what's there and what it would take to use it, without providing any credential |
+| [`docs/firmware-decryption.md`](docs/firmware-decryption.md) | The update-file container format, and where the decryption key would need to come from (not provided here) |
+
+## What's *not* in here (on purpose)
+
+- No copy of, or excerpt from, any Pioneer/AlphaTheta firmware image,
+  update file, or extracted filesystem.
+- No decryption keys, password hashes, or other device-specific
+  secrets.
+- No disassembly listings, decompiled source, or binary diffs.
+- No instructions for pirating, counterfeiting, or bypassing the
+  purchase of Pioneer DJ software or hardware features.
+
+## Acknowledgements
+
+The screen protocol and security handshake docs build on independent
+analysis by a separate, PC-side companion research effort that
+reverse-engineered the same protocols from the official applications'
+own side - arriving at the same answers from the opposite direction,
+which is a big part of why those two docs can be stated with high
+confidence.
+
+## Status
+
+Work in progress. Sections may be incomplete or get corrected as
+testing continues. Contributions / corrections from anyone else
+reverse-engineering this or sibling hardware (XDJ-RX, CDJ-3000, etc.)
+are welcome - please open an issue or PR with what you've
+independently confirmed.
