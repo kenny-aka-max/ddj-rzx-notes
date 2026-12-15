@@ -8,7 +8,9 @@ the unit's behavior.
 ## The two main processors
 
 - **A TI Sitara AM335x (ARM Cortex-A8)**, running a small real-time
-  OS (an ITRON-family RTOS). This chip owns the parts people
+  OS - identified from its own boot strings as **eSOL NORTi**, a
+  commercial Japanese RTOS in the ITRON family also used in other
+  Pioneer DJ gear. This chip owns the parts people
   usually think of as "the mixer": the MIDI control surface, the
   crossfader/channel fader/EQ signal routing, the USB-MIDI and
   USB-audio class devices, and coordination with the DSP (below). It
@@ -50,6 +52,21 @@ two different operating systems.
   general-purpose high-bandwidth link between the two chips (notably:
   no path exists for streaming decoded PCM audio from one chip's
   world into the other's).
+
+## Kinship with the XDJ-RX
+
+The DDJ-RZX is architecturally very close to the **XDJ-RX**, an
+earlier, related Pioneer DJ product - not just a similar product
+line, but genuinely shared engineering: the same i.MX6-based Linux
+boot chain and general board layout, the same SPI-driven panel/
+display pattern described above, and internal build metadata on both
+units pointing to a shared lineage between the two firmware trees.
+This is also why the XDJ-RX's own published AES decryption key
+works on the DDJ-RZX's firmware update files unmodified - see
+[`firmware-decryption.md`](firmware-decryption.md). Anyone already
+familiar with the XDJ-RX's own (separately documented, e.g. by the
+[xdj-rx-tools](https://github.com/thomas-alrek/xdj-rx-tools) project)
+internals will recognize a lot of this unit.
 
 ## Why this matters for interoperability
 
