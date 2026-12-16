@@ -69,6 +69,7 @@ The official updater (`DDJUpdate.exe`) handles two separate update targets, matc
    - **TCP port `10001`**: receives the PC's IP address (`nc -l -p 10001 -w 10 > /tmp/ipaddr`).
    - **TCP port `10002`**: status/error channel back to the PC (`nc ${pc_ipaddr} 10002`).
    - `decrypt_update.sh` mounts `DDJRZX.UPD` via `losetup -e aes` using the on-device key, copies `lib/*`, and executes `./update NET ${ip_addr}` (no asymmetric signature check in `decrypt_update.sh` itself).
+   - The `update` binary (`NandDownloader` / `UbootNandDownloader` / `UbifsNandDownloader`) expects `release.txt` and `fw_env.txt`, uses A/B NAND partitions (`bootargs_nand_A` / `bootargs_nand_B`), and verifies flash writes via `nanddump` + `md5sum`.
 3. **AM3352 / DSP / Panel MCU Side (`DDJ-RZX_UP.upd`)**:
    - The `DDJ-RZX_UP.upd` container holds the sub-images for the **AM3352** RTOS (`main_image`), **DSP**, and the two **M16C/64A** panel microcontrollers (`SUB` / `SUB_B` / `EUP` / `EUP_B`), which are flashed over the AM3352's internal links (SPI / shared memory).
 
