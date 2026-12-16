@@ -64,9 +64,11 @@ The official updater (`DDJUpdate.exe`) handles two separate update targets, matc
 
 1. **Entering Update Mode**: Powering on the unit while holding **SYNC + SHIFT** puts it into network update mode.
 2. **i.MX6 Linux Side (`DDJRZX.UPD`)**:
-   - The PC updater transfers `DDJRZX.UPD` byte-for-byte unmodified over plain **TCP port `10000`** to the i.MX6.
-   - Progress is polled by the PC updater over **TCP port `10002`** using a plaintext status sub-protocol.
-   - The i.MX6 itself decrypts `DDJRZX.UPD` locally and writes the updated bootloader/kernel/rootfs.
+   - The i.MX6 brings up `g_ether.ko` (`usb0` at `192.168.110.1/24` with `dhcpd`).
+   - **TCP port `10000`**: receives `DDJRZX.UPD` byte-for-byte (`nc -l -p 10000 > DDJRZX.UPD`).
+   - **TCP port `10001`**: receives the PC's IP address (`nc -l -p 10001 -w 10 > /tmp/ipaddr`).
+   - **TCP port `10002`**: status/error channel back to the PC (`nc ${pc_ipaddr} 10002`).
+   - `decrypt_update.sh` mounts `DDJRZX.UPD` via `losetup -e aes` using the on-device key, copies `lib/*`, and executes `./update NET ${ip_addr}` (no asymmetric signature check in `decrypt_update.sh` itself).
 3. **AM3352 / DSP / Panel MCU Side (`DDJ-RZX_UP.upd`)**:
    - The `DDJ-RZX_UP.upd` container holds the sub-images for the **AM3352** RTOS (`main_image`), **DSP**, and the two **M16C/64A** panel microcontrollers (`SUB` / `SUB_B` / `EUP` / `EUP_B`), which are flashed over the AM3352's internal links (SPI / shared memory).
 
