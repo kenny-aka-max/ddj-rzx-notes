@@ -83,6 +83,12 @@ own side - arriving at the same answers from the opposite direction,
 which is a big part of why those two docs can be stated with high
 confidence.
 
+## Tools & Data
+
+- [`tools/ddj_rzx_rgb_midi.py`](tools/ddj_rzx_rgb_midi.py) — PC test utility that sends solid Red/Green/Blue 800×480 `DrawVideo` frames to the three screens and renders pressed MIDI button/control addresses on the middle screen.
+- [`data/keymatrix_left.tsv`](data/keymatrix_left.tsv) & [`data/keymatrix_right.tsv`](data/keymatrix_right.tsv) — Panel-MCU key-matrix scan tables (frame offset/bit, column, sense port/pin, and ARM global address).
+- [`data/task_table_le.csv`](data/task_table_le.csv) — RTOS task table extracted from the AM3352 firmware.
+
 ## Status
 
 Work in progress. Sections may be incomplete or get corrected as

@@ -1,5 +1,7 @@
 # Hardware overview
 
+*(Derived from firmware analysis and cross-checked against the official Pioneer DDJ-RZX service/repair manual, RRV4653.)*
+
 The DDJ-RZX is built around **two separate, independent
 system-on-chip processors**, joined by a handful of internal links -
 not one unified computer. Understanding this split explains a lot of
