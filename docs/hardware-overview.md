@@ -53,6 +53,38 @@ two different operating systems.
   no path exists for streaming decoded PCM audio from one chip's
   world into the other's).
 
+## Confirmed straight from Pioneer's own service manual
+
+Everything above started as an inference from the firmware and the
+board images. Pioneer's own official service manual for this unit
+turns out to confirm every piece of it explicitly, in its own
+component/function table and block diagram:
+
+- The **AM335x-family part used here is specifically an AM3352**, and
+  its documented job description is, in full: main microcomputer,
+  USB device control, USB hub control, control of the button/encoder
+  microcontrollers, **audio processing**, and button/LED control.
+- The **i.MX6's** documented job description is just: control for the
+  three LCDs, and USB device control. No audio role at all.
+- The **audio clock generator** is documented as feeding the AM3352,
+  the DSP chips, and the audio ADCs/DACs - the i.MX6 isn't on that
+  clock tree either.
+- The complete list of signals crossing between the AM335x and the
+  i.MX6, read directly off the manual's own block diagram, is: one
+  shared SPI bus, one data-ready/interrupt line, one update-mode
+  line, one reset line, two USB-VBUS sense lines, and one USB-hub
+  select line - nothing resembling an audio path. This independently
+  confirms, from the manufacturer's own documentation rather than
+  only from firmware analysis, that **no software update could ever
+  add a PCM audio path between the two chips** - the wiring to carry
+  one simply isn't there.
+- The **panel-scanning microcontrollers** are confirmed as **Renesas
+  M16C/64A** parts - there are two of them, one per deck half,
+  reporting up to the AM335x over a full-duplex, clocked-serial link
+  (roughly 1.5 Mbit/s) with CRC-16-protected frames running in both
+  directions. Between them they cover 147 physical switches and 4
+  relative-motion (jog/rotary-style) channels.
+
 ## Kinship with the XDJ-RX
 
 The DDJ-RZX is architecturally very close to the **XDJ-RX**, an
