@@ -52,6 +52,12 @@ your own, lawfully-downloaded firmware, obtain the key the same way
 that project describes (from Pioneer's own GPL release), or use that
 project's own tooling, rather than asking here for a copy of it.
 
+## What's inside (high-level summary)
+
+Once decrypted, the `DDJRZX.UPD` payload is a standard mountable **ISO 9660** image containing the embedded Linux system for the **i.MX6** (display/network) side:
+- **Bootloader & Kernel**: U-Boot and a Linux `3.0.101` kernel.
+- **Root filesystem**: A minimal embedded Linux userland (DirectFB-based display stack, `imageRecv` network daemon, and standard init/shell utilities), with no USB host-mode storage drivers or audio decode libraries.
+
 ## Why document this at all
 
 Knowing that the container is "just AES, with a key sourced from the
