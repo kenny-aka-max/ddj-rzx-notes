@@ -58,6 +58,18 @@ Once decrypted, the `DDJRZX.UPD` payload is a standard mountable **ISO 9660** im
 - **Bootloader & Kernel**: U-Boot and a Linux `3.0.101` kernel.
 - **Root filesystem**: A minimal embedded Linux userland (DirectFB-based display stack, `imageRecv` network daemon, and standard init/shell utilities), with no USB host-mode storage drivers or audio decode libraries.
 
+## How the update process works (end-to-end)
+
+The official updater (`DDJUpdate.exe`) handles two separate update targets, matching the dual-SoC hardware split:
+
+1. **Entering Update Mode**: Powering on the unit while holding **SYNC + SHIFT** puts it into network update mode.
+2. **i.MX6 Linux Side (`DDJRZX.UPD`)**:
+   - The PC updater transfers `DDJRZX.UPD` byte-for-byte unmodified over plain **TCP port `10000`** to the i.MX6.
+   - Progress is polled by the PC updater over **TCP port `10002`** using a plaintext status sub-protocol.
+   - The i.MX6 itself decrypts `DDJRZX.UPD` locally and writes the updated bootloader/kernel/rootfs.
+3. **AM3352 / DSP / Panel MCU Side (`DDJ-RZX_UP.upd`)**:
+   - The `DDJ-RZX_UP.upd` container holds the sub-images for the **AM3352** RTOS (`main_image`), **DSP**, and the two **M16C/64A** panel microcontrollers (`SUB` / `SUB_B` / `EUP` / `EUP_B`), which are flashed over the AM3352's internal links (SPI / shared memory).
+
 ## Why document this at all
 
 Knowing that the container is "just AES, with a key sourced from the
