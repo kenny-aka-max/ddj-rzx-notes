@@ -49,3 +49,7 @@ is used instead, it ran at 48 kHz with 256-sample buffers (about
 writing their own stereo pair into their own channel offset of the
 same 10-channel device at the same time, mix cleanly via WASAPI's own
 shared-mode mixing - only a single writer has been tested so far.
+
+## Setting Utility (`DDJ-RZX_Config.exe`)
+
+The official Setting Utility exposes both driver-side settings (Sampling Rate, ASIO Buffer Size) and controller-side settings (**Internal / External Mixer Mode**, **Mixer MIDI Channel**, and **Control Tone / USB** channel input routing).
