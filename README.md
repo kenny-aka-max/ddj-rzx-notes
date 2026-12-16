@@ -63,6 +63,7 @@ XDJ-RX.
 | [`docs/test-mode.md`](docs/test-mode.md) | The factory/service diagnostic menu found in the RTOS firmware, and how the unit decides whether to boot into it |
 | [`docs/shell-access.md`](docs/shell-access.md) | The Linux side's serial-console login path - what's there and what it would take to use it, without providing any credential |
 | [`docs/firmware-decryption.md`](docs/firmware-decryption.md) | The update-file container format, and where the decryption key would need to come from (not provided here) |
+| [`docs/config-utility-protocol.md`](docs/config-utility-protocol.md) | Pioneer's own DDJ-RZX Setting Utility's wire protocol - plain USB vendor control transfers, not HID, with a live-captured "set value" command |
 
 ## What's *not* in here (on purpose)
 
