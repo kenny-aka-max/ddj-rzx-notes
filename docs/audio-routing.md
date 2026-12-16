@@ -53,3 +53,23 @@ shared-mode mixing - only a single writer has been tested so far.
 ## Setting Utility (`DDJ-RZX_Config.exe`)
 
 The official Setting Utility exposes both driver-side settings (Sampling Rate, ASIO Buffer Size) and controller-side settings (**Internal / External Mixer Mode**, **Mixer MIDI Channel**, and **Control Tone / USB** channel input routing).
+
+## Why the DDJ-RZX can't decode audio standalone - confirmed from a sibling product
+
+Earlier sections of this project's private notes closed the question of
+whether the DDJ-RZX's i.MX6 (the chip that drives its three screens) could
+ever get decoded audio into its mixer path, using the official service
+manual's own block diagram: there is simply no audio wiring between that
+chip and the rest of the unit at all.
+
+A direct comparison with Pioneer's **XDJ-RX** - a closely related
+standalone player on the same i.MX6 BSP lineage, whose own firmware
+container this project's decryption method (above) also opens - confirms
+this isn't a limitation of the chip itself. The XDJ-RX's firmware ships a
+full standalone playback engine (decode, mixing, EQ, effects) as an
+ordinary Linux userspace process on its i.MX6, output through ALSA to a
+real DAC. The DDJ-RZX's firmware simply never includes that software or
+that DAC wiring, because a DJ *controller* has no need to decode audio on
+its own - Rekordbox/VirtualDJ do that on the connected PC instead. Same
+chip family, same era of BSP; the difference is entirely in what Pioneer
+chose to ship for each product, not in what the silicon can do.

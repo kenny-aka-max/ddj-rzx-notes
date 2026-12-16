@@ -52,6 +52,35 @@ your own, lawfully-downloaded firmware, obtain the key the same way
 that project describes (from Pioneer's own GPL release), or use that
 project's own tooling, rather than asking here for a copy of it.
 
+## The exact cipher scheme
+
+[xdj-rx-tools](https://github.com/thomas-alrek/xdj-rx-tools) also
+documents, in its own public GPL-licensed source, exactly how the
+container is encrypted - confirmed here to match the DDJ-RZX's
+`DDJRZX.UPD` too (verified by reproducing its own already-published,
+known-good decrypted image byte-for-byte):
+
+- No header; the encrypted body starts at file offset 0.
+- A 16-byte footer at the end: a 12-byte NUL-padded model-ID string,
+  followed by a little-endian CRC32 of the encrypted body (used by the
+  updater as an integrity check, not a cryptographic signature).
+- **AES-256-CBC, independently reset every 512 bytes** - not one
+  continuous stream over the whole file.
+- The IV for each 512-byte sector is just that sector's 0-based index,
+  as a little-endian 32-bit integer, zero-padded out to 16 bytes -
+  the classic (and, by modern standards, weak) Linux kernel
+  "cryptoloop" `losetup -e aes` IV scheme. This is a legacy embedded
+  Linux convention Pioneer used as-is, not anything custom.
+- The 32-byte key itself is derived from the on-device passphrase file
+  by taking its first line and truncating/NUL-padding it to 32 bytes -
+  again, standard `losetup`-with-no-hash behavior, not a KDF. (This
+  repository still does not restate the passphrase file's contents -
+  see above for how to obtain it.)
+
+None of this is specific to this project; it is simply restating what
+`xdj-rx-tools` already documents in public, GPL-licensed source, now
+confirmed to apply unchanged to the DDJ-RZX's own container.
+
 ## What's inside (high-level summary)
 
 Once decrypted, the `DDJRZX.UPD` payload is a standard mountable **ISO 9660** image containing the embedded Linux system for the **i.MX6** (display/network) side:
