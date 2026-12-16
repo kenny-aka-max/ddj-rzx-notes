@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """
-DDJ-RZX RGB Screen + MIDI Address Display
------------------------------------------
+DDJ-RZX Standalone RGB Screen + MIDI Address Display
+----------------------------------------------------
 Sends solid Red (Left), Green (Middle), and Blue (Right) 800x480 JPEG frames
 to the three DDJ-RZX screens over TCP (ports 45124, 45123, 45125) and displays
 the most recently pressed MIDI button/control address on the middle screen.
 
-Note: Assumes an active screen session (either via official software or a
-separate handshake/keepalive client).
+By default, performs the MIDI SysEx handshake, keepalive, and screen-arming
+sequence so it can run standalone without Rekordbox or VirtualDJ. Pass
+--no-handshake to ride alongside an already-active session.
+
+Note: The SysEx handshake, keepalive, and arming constants below were derived
+from wire-protocol analysis of USB/MIDI traffic (Rekordbox & VirtualDJ) for
+interoperability—not extracted from firmware binaries.
 """
 
 import argparse
 import io
-import os
 import socket
 import struct
 import sys
@@ -30,7 +34,33 @@ PORT_RIGHT = 45125
 WIDTH = 800
 HEIGHT = 480
 
-SYSEX_HDR = [0x00, 0x40, 0x05, 0x00, 0x00, 0x00, 0x14, 0x00]
+SYSEX_HDR = bytes.fromhex("f00040050000001400")
+TAIL_CONST = bytes.fromhex("0f000a0304060b0d0e080d080e01080400010b0c")
+SIMPLE_TYPES = {0x50, 0x03, 0x31, 0x32, 0x33, 0x34}
+
+
+def sysex_field(tag: int, val: bytes) -> bytes:
+    return bytes([tag, len(val) + 2]) + val
+
+
+def sysex_msg(typ: int, payload: bytes = b"") -> bytes:
+    if typ in SIMPLE_TYPES:
+        body = bytes([typ]) + payload
+    else:
+        body = bytes([typ, len(payload) + 2]) + payload
+    return SYSEX_HDR + body + b"\xf7"
+
+
+def bytes2nib(b: bytes) -> bytes:
+    out = bytearray()
+    for x in b:
+        out.append(x >> 4)
+        out.append(x & 0xF)
+    return bytes(out)
+
+
+def pack_nibbles(nibbles: bytes) -> bytes:
+    return bytes((nibbles[i] << 4) | nibbles[i + 1] for i in range(0, len(nibbles), 2))
 
 
 def fnv1a_32(data: bytes) -> int:
@@ -42,19 +72,13 @@ def fnv1a_32(data: bytes) -> int:
     return h
 
 
-def derive_session_key(host_name: str = "PioneerDJ") -> int:
-    """Derive 32-bit FNV-1a session key from host name (padded with 'Corporation', XOR 0xFF)."""
-    pad = "Corporation"
-    raw = host_name.encode("ascii")[:8]
-    while len(raw) < 8:
-        raw += pad[len(raw) % len(pad)].encode("ascii")
-    xored = bytes(b ^ 0xFF for b in raw)
-    return fnv1a_32(xored)
-
-
-def compute_challenge_response(challenge: int, key: int) -> int:
-    """Compute FNV1A(challenge || (challenge XOR key)) big-endian."""
-    return fnv1a_32(struct.pack(">II", challenge, challenge ^ key))
+def compute_handshake_response(device_challenge_nibbles: bytes) -> bytes:
+    """Compute FNV-1a challenge response (derived from wire-capture interoperability analysis)."""
+    p = pack_nibbles(device_challenge_nibbles)
+    key = bytes([0x68, 0x01, 0x31, 0xFB])
+    xr = bytes(p[i] ^ key[i] for i in range(4))
+    h = fnv1a_32(p + xr)
+    return bytes2nib(h.to_bytes(4, "big"))
 
 
 def crc16_ccitt_false(data: bytes) -> int:
@@ -102,7 +126,6 @@ def render_middle_jpeg(latest: str, history: list[str]) -> bytes:
 
     draw.text((30, 24), "DDJ-RZX MIDI Monitor (Middle Screen)", fill=(230, 255, 230), font=font_title)
     draw.line((30, 68, WIDTH - 30, 68), fill=(180, 240, 180), width=2)
-
     draw.text((30, 110), latest, fill=(255, 255, 255), font=font_main)
 
     y = 210
@@ -138,9 +161,8 @@ def connect_screen(host: str, port: int, name: str) -> socket.socket | None:
         return None
 
 
-def find_midi_port(preferred: str | None) -> str | None:
-    """Find the DDJ-RZX MIDI input port."""
-    ports = mido.get_input_names()
+def find_midi_port(ports: list[str], preferred: str | None) -> str | None:
+    """Find the DDJ-RZX MIDI port."""
     if not ports:
         return None
     if preferred:
@@ -163,11 +185,94 @@ def format_midi_msg(msg: mido.Message) -> str:
     return f"{msg.type.upper()} | {msg}"
 
 
+def run_handshake(
+    midi_out: mido.ports.BaseOutput,
+    sysex_queue: deque[bytes],
+    stop_event: threading.Event,
+    host_name: str = "rekordbox",
+) -> threading.Thread | None:
+    """Perform SysEx handshake, start keepalive poller, and arm screens."""
+    send_lock = threading.Lock()
+
+    def tx(raw: bytes) -> None:
+        with send_lock:
+            midi_out.send(mido.Message("sysex", data=list(raw[1:-1])))
+
+    def poller() -> None:
+        while not stop_event.is_set():
+            tx(sysex_msg(0x50, bytes([0x01])))
+            stop_event.wait(0.1)
+
+    def wait_for(typ: int, timeout: float) -> bytes | None:
+        end = time.time() + timeout
+        while time.time() < end:
+            while sysex_queue:
+                m = sysex_queue.popleft()
+                if len(m) >= 11 and m[9] == typ:
+                    return m
+            time.sleep(0.001)
+        return None
+
+    t_poll = threading.Thread(target=poller, daemon=True)
+    t_poll.start()
+    time.sleep(0.25)
+    tx(sysex_msg(0x03, bytes([0x01])))
+
+    if not wait_for(0x11, 3.0):
+        print("[!] Handshake: no 0x11 ready response")
+        return None
+
+    host_chal = bytes.fromhex("2900000023480000")
+    tx(
+        sysex_msg(
+            0x12,
+            sysex_field(1, b"PioneerDJ")
+            + sysex_field(2, host_name.encode())
+            + sysex_field(3, bytes2nib(host_chal)),
+        )
+    )
+
+    dev_msg = wait_for(0x13, 2.0)
+    if not dev_msg:
+        print("[!] Handshake: no 0x13 device hello")
+        return None
+
+    payload = dev_msg[9:-1][2:]
+    fields: dict[int, bytes] = {}
+    i = 0
+    while i < len(payload):
+        tag, length = payload[i], payload[i + 1]
+        fields[tag] = payload[i + 2 : i + 2 + (length - 2)]
+        i += length
+
+    resp_nibbles = compute_handshake_response(fields[3])
+    tx(
+        sysex_msg(
+            0x14,
+            sysex_field(1, b"PioneerDJ")
+            + sysex_field(2, host_name.encode())
+            + sysex_field(4, resp_nibbles)
+            + sysex_field(5, TAIL_CONST),
+        )
+    )
+
+    if wait_for(0x15, 2.0):
+        print("[+] Handshake accepted (0x15); arming screens...")
+        for t in (0x31, 0x32, 0x33, 0x34):
+            tx(sysex_msg(t, bytes([0x00])))
+        tx(sysex_msg(0x03, bytes([0x01])))
+        return t_poll
+
+    print("[!] Handshake: no 0x15 accept")
+    return None
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="DDJ-RZX RGB Screen + MIDI Address Display")
+    parser = argparse.ArgumentParser(description="DDJ-RZX Standalone RGB Screen + MIDI Address Display")
     parser.add_argument("--host", default="169.254.0.1", help="DDJ-RZX IP address (default: 169.254.0.1)")
-    parser.add_argument("--midi-port", default=None, help="Substring of MIDI input port name")
+    parser.add_argument("--midi-port", default=None, help="Substring of MIDI port name")
     parser.add_argument("--fps", type=float, default=5.0, help="Screen refresh rate in Hz (default: 5.0)")
+    parser.add_argument("--no-handshake", action="store_true", help="Skip SysEx handshake (ride alongside Rekordbox/VDJ)")
     args = parser.parse_args()
 
     left_jpg = render_solid_jpeg((220, 30, 30))
@@ -176,20 +281,19 @@ def main() -> int:
     state_lock = threading.Lock()
     latest_text = "Waiting for MIDI..."
     history: deque[str] = deque(maxlen=8)
+    sysex_queue: deque[bytes] = deque()
     dirty = threading.Event()
     dirty.set()
 
-    midi_port_name = find_midi_port(args.midi_port)
-    midi_in = None
-    if midi_port_name:
-        print(f"[+] Opening MIDI input: {midi_port_name}")
-        midi_in = mido.open_input(midi_port_name)
-    else:
-        print("[!] No MIDI input ports found; running screen test without MIDI.")
+    in_name = find_midi_port(mido.get_input_names(), args.midi_port)
+    out_name = find_midi_port(mido.get_output_names(), args.midi_port)
+    midi_in = mido.open_input(in_name) if in_name else None
+    midi_out = mido.open_output(out_name) if (out_name and not args.no_handshake) else None
 
-    sock_left = connect_screen(args.host, PORT_LEFT, "LEFT")
-    sock_mid = connect_screen(args.host, PORT_MIDDLE, "MIDDLE")
-    sock_right = connect_screen(args.host, PORT_RIGHT, "RIGHT")
+    if midi_in:
+        print(f"[+] MIDI input: {in_name}")
+    else:
+        print("[!] No MIDI input ports found.")
 
     stop_event = threading.Event()
 
@@ -200,6 +304,7 @@ def main() -> int:
         while not stop_event.is_set():
             for msg in midi_in.iter_pending():
                 if msg.type == "sysex":
+                    sysex_queue.append(bytes([0xF0] + list(msg.data) + [0xF7]))
                     continue
                 formatted = format_midi_msg(msg)
                 print(f"[MIDI] {formatted}")
@@ -207,10 +312,19 @@ def main() -> int:
                     latest_text = formatted
                     history.appendleft(formatted)
                 dirty.set()
-            time.sleep(0.01)
+            time.sleep(0.005)
 
     t_midi = threading.Thread(target=midi_loop, daemon=True)
     t_midi.start()
+
+    if not args.no_handshake and midi_out:
+        print(f"[+] Running standalone SysEx handshake on {out_name}...")
+        run_handshake(midi_out, sysex_queue, stop_event)
+        time.sleep(0.1)
+
+    sock_left = connect_screen(args.host, PORT_LEFT, "LEFT")
+    sock_mid = connect_screen(args.host, PORT_MIDDLE, "MIDDLE")
+    sock_right = connect_screen(args.host, PORT_RIGHT, "RIGHT")
 
     interval = 1.0 / max(args.fps, 0.5)
     print("[*] Running. Press Ctrl+C to stop.")
@@ -224,8 +338,7 @@ def main() -> int:
                 with state_lock:
                     cur = latest_text
                     hist = list(history)
-                mid_jpg = render_middle_jpeg(cur, hist)
-                send_frame(sock_mid, mid_jpg)
+                send_frame(sock_mid, render_middle_jpeg(cur, hist))
             dirty.wait(timeout=interval)
             dirty.clear()
     except KeyboardInterrupt:
@@ -237,6 +350,8 @@ def main() -> int:
                 s.close()
         if midi_in:
             midi_in.close()
+        if midi_out:
+            midi_out.close()
     return 0
 
 

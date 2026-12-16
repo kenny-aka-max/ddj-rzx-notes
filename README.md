@@ -85,7 +85,7 @@ confidence.
 
 ## Tools & Data
 
-- [`tools/ddj_rzx_rgb_midi.py`](tools/ddj_rzx_rgb_midi.py) — PC test utility that sends solid Red/Green/Blue 800×480 `DrawVideo` frames to the three screens and renders pressed MIDI button/control addresses on the middle screen (includes the open FNV-1a handshake/session-key helpers from [`docs/security-handshake.md`](docs/security-handshake.md); rides alongside an active session by default).
+- [`tools/ddj_rzx_rgb_midi.py`](tools/ddj_rzx_rgb_midi.py) — Standalone PC test utility that performs the SysEx handshake/keepalive (derived from wire-protocol analysis of USB/MIDI traffic for interoperability, not from firmware binaries), sends solid Red/Green/Blue 800×480 `DrawVideo` frames to the three screens, and renders pressed MIDI button/control addresses on the middle screen (pass `--no-handshake` to ride alongside Rekordbox/VirtualDJ).
 - [`docs/panel-link-protocol.md`](docs/panel-link-protocol.md) — AM3352 ↔ M16C/64A panel-MCU clocked-serial protocol (147 switches, 42 analog channels, 4 relative-motion channels, LED bitmaps).
 - [`data/keymatrix_left.tsv`](data/keymatrix_left.tsv) & [`data/keymatrix_right.tsv`](data/keymatrix_right.tsv) — Panel-MCU key-matrix scan tables (frame offset/bit, column, sense port/pin, and ARM global address).
 - [`data/task_table_le.csv`](data/task_table_le.csv) — RTOS task table extracted from the AM3352 firmware.
