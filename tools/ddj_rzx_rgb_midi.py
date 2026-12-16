@@ -149,16 +149,31 @@ def send_frame(sock: socket.socket, jpeg_bytes: bytes) -> None:
     sock.sendall(hdr + jpeg_bytes)
 
 
-def connect_screen(host: str, port: int, name: str) -> socket.socket | None:
-    """Connect to a screen TCP port and send ClearVideo."""
-    try:
-        sock = socket.create_connection((host, port), timeout=3.0)
-        sock.sendall(make_header("PioneerDJ=ClearVideo"))
-        print(f"[+] Connected to {name} ({host}:{port})")
-        return sock
-    except OSError as exc:
-        print(f"[!] Could not connect to {name} ({host}:{port}): {exc}")
-        return None
+def connect_screen(
+    host: str, port: int, name: str, retries: int = 10, retry_delay: float = 1.0
+) -> socket.socket | None:
+    """Connect to a screen TCP port and send ClearVideo.
+
+    The screen ports only open once lcdapp decides a real DJ app is
+    actively driving the screens - confirmed closed-when-idle,
+    open-once-VirtualDJ-is-live by an earlier live port scan in this
+    project. The SysEx handshake above is believed to be (part of) that
+    trigger, but lcdapp may take a moment to bind after accepting it, so
+    retry for a few seconds instead of failing on the first attempt.
+    """
+    last_exc: OSError | None = None
+    for attempt in range(1, retries + 1):
+        try:
+            sock = socket.create_connection((host, port), timeout=3.0)
+            sock.sendall(make_header("PioneerDJ=ClearVideo"))
+            print(f"[+] Connected to {name} ({host}:{port}) on attempt {attempt}")
+            return sock
+        except OSError as exc:
+            last_exc = exc
+            if attempt < retries:
+                time.sleep(retry_delay)
+    print(f"[!] Could not connect to {name} ({host}:{port}) after {retries} attempts: {last_exc}")
+    return None
 
 
 def find_midi_port(ports: list[str], preferred: str | None) -> str | None:
