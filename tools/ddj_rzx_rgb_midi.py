@@ -30,9 +30,12 @@ from PIL import Image, ImageDraw, ImageFont
 PORT_MIDDLE = 45123
 PORT_LEFT = 45124
 PORT_RIGHT = 45125
+BEACON_PORT = 45123
 
 WIDTH = 800
 HEIGHT = 480
+
+BEACON_PAYLOAD = b"PDJ-Netsearch:rekordbox".ljust(256, b"\x00")
 
 SYSEX_HDR = bytes.fromhex("f00040050000001400")
 TAIL_CONST = bytes.fromhex("0f000a0304060b0d0e080d080e01080400010b0c")
@@ -149,17 +152,50 @@ def send_frame(sock: socket.socket, jpeg_bytes: bytes) -> None:
     sock.sendall(hdr + jpeg_bytes)
 
 
+class UdpBeacon(threading.Thread):
+    """Announce this host to the device once a second over UDP.
+
+    The screen TCP ports (45123-45125) stay closed until the device sees a
+    host actively announcing itself this way - the SysEx handshake alone
+    does not open them. Confirmed against the real device: without this
+    beacon running, the TCP ports never accept a connection no matter how
+    long you retry; with it running, they open within about a second.
+    """
+
+    def __init__(self, host: str, local_ip: str | None = None, interval: float = 1.0):
+        super().__init__(daemon=True)
+        self.host = host
+        self.interval = interval
+        self.stop_event = threading.Event()
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if local_ip:
+            try:
+                self.sock.bind((local_ip, BEACON_PORT))
+            except OSError as exc:
+                print(f"[!] Could not bind beacon to {local_ip}:{BEACON_PORT} ({exc}); "
+                      "sending from an ephemeral port instead.")
+
+    def run(self) -> None:
+        while not self.stop_event.is_set():
+            try:
+                self.sock.sendto(BEACON_PAYLOAD, (self.host, BEACON_PORT))
+            except OSError as exc:
+                print(f"[!] Beacon send failed: {exc}")
+            self.stop_event.wait(self.interval)
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        self.sock.close()
+
+
 def connect_screen(
     host: str, port: int, name: str, retries: int = 10, retry_delay: float = 1.0
 ) -> socket.socket | None:
     """Connect to a screen TCP port and send ClearVideo.
 
-    The screen ports only open once lcdapp decides a real DJ app is
-    actively driving the screens - confirmed closed-when-idle,
-    open-once-VirtualDJ-is-live by an earlier live port scan in this
-    project. The SysEx handshake above is believed to be (part of) that
-    trigger, but lcdapp may take a moment to bind after accepting it, so
-    retry for a few seconds instead of failing on the first attempt.
+    Requires a UdpBeacon already running against this host - see its
+    docstring. Retries for a few seconds since the device takes a moment
+    to open the port after the beacon starts.
     """
     last_exc: OSError | None = None
     for attempt in range(1, retries + 1):
@@ -288,6 +324,13 @@ def main() -> int:
     parser.add_argument("--midi-port", default=None, help="Substring of MIDI port name")
     parser.add_argument("--fps", type=float, default=5.0, help="Screen refresh rate in Hz (default: 5.0)")
     parser.add_argument("--no-handshake", action="store_true", help="Skip SysEx handshake (ride alongside Rekordbox/VDJ)")
+    parser.add_argument("--local-ip", default="192.168.110.254",
+                         help="This PC's IP on the DDJ-RZX's USB-network link (default: 192.168.110.254, "
+                              "the address it hands out over DHCP); the screen-announce beacon binds to "
+                              "this address on UDP port 45123")
+    parser.add_argument("--no-beacon", action="store_true",
+                         help="Skip the UDP announce beacon (screens will stay closed unless something "
+                              "else is already announcing)")
     args = parser.parse_args()
 
     left_jpg = render_solid_jpeg((220, 30, 30))
@@ -337,6 +380,14 @@ def main() -> int:
         run_handshake(midi_out, sysex_queue, stop_event)
         time.sleep(0.1)
 
+    beacon = None
+    if not args.no_beacon:
+        print(f"[+] Starting UDP announce beacon to {args.host}:{BEACON_PORT} "
+              f"(from {args.local_ip}:{BEACON_PORT}, 1/s)...")
+        beacon = UdpBeacon(args.host, local_ip=args.local_ip)
+        beacon.start()
+        time.sleep(1.2)  # let the device see at least one announce before we try to connect
+
     sock_left = connect_screen(args.host, PORT_LEFT, "LEFT")
     sock_mid = connect_screen(args.host, PORT_MIDDLE, "MIDDLE")
     sock_right = connect_screen(args.host, PORT_RIGHT, "RIGHT")
@@ -360,6 +411,8 @@ def main() -> int:
         print("\n[*] Stopping...")
     finally:
         stop_event.set()
+        if beacon:
+            beacon.stop()
         for s in (sock_left, sock_mid, sock_right):
             if s:
                 s.close()
