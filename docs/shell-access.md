@@ -38,6 +38,26 @@ device, and is intentionally documented here only as a factual
 description of existing, ordinary device behavior - not as a
 how-to for defeating anything.
 
+## A USB HID shell was looked for, and not found
+
+Some other Pioneer DJ products (reportedly CDJ-2000NXS/NXS2 and
+XDJ-1000MK2, likely a different, Renesas SH-based CPU family) are known
+to expose a USB HID interface that speaks a simple ASCII command shell
+(`$CDJ\r\0` → `Welcome`, then memory read/write commands), with no
+case-opening required. By analogy, this unit's USB HID surface was
+probed the same way on real hardware.
+
+The DDJ-RZX exposes exactly one non-MIDI HID interface
+(`VID=0x2B73 PID=0x0014`, interface 3, vendor usage page `0xFFA0`). It
+gave no reply at all to `$CDJ`, `$DDJ`, `$RZX`, `$XDJ` (each with both
+`\r\0` and `\r\n`), a bare `?`, `AT`, `help`, or raw NUL bytes - not a
+wrong reply, no reply whatsoever. That's consistent with this interface
+being a structured binary report channel (LED/button feedback or similar)
+rather than a line-based text console, and firmware string analysis
+found no matching shell-prompt strings (`"CDJ"`, `"Welcome"`, etc.)
+anywhere in the AM3352-side binary either. **No equivalent shell was
+found on this product.**
+
 ## Why this is worth knowing
 
 If you're trying to understand what level of access is even

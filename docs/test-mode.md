@@ -10,15 +10,26 @@ unit, which independently confirms everything below.
 
 ## How to get in
 
-Power the unit off, hold the **left deck's SHIFT button together with
-its DECK 1 button**, then power it on. The centre screen comes up in
-the diagnostic menu instead of the normal UI. This has been confirmed
-two independent ways: by tracing the firmware's own boot-time check
-against the panel's physical button-scan wiring, and by Pioneer's own
-documented service-mode entry procedure, which agree exactly. The
-firmware is a little more permissive than the documented procedure -
-holding *either* of those two buttons alone, not just both together,
-is enough to divert into the diagnostic menu.
+Pioneer's own service manual documents powering the unit off, holding
+the **left deck's SHIFT button together with its DECK 1 button**, then
+powering it on, to bring up a diagnostic menu on the centre screen
+instead of the normal UI. Firmware analysis independently identified a
+boot-time check that reads two specific bits from the panel's button
+scan and, read literally, would enter this mode on *either* button held
+alone as well as both together.
+
+**A live test on real hardware did not reproduce this** - holding left
+SHIFT alone, left DECK 1 alone, or both together at power-on all
+produced a completely normal boot, not the diagnostic menu, on the unit
+tested. So treat the procedure above as what Pioneer's documentation
+says, not as something independently confirmed working here: either
+this particular unit's firmware revision behaves differently than
+assumed, the boot-time check reads something more specific than a
+simple "either bit held" snapshot of live button state, or the
+identification of which two bits correspond to these two buttons needs
+revisiting. All of the power-cycles involved are safe and reversible
+either way, so there's nothing to be cautious about in trying it
+yourself - just don't expect it to necessarily work as described.
 
 **Leaving it is simple and safe**: a `BACK` press, or just
 power-cycling the unit again with nothing held, returns to normal
@@ -60,13 +71,13 @@ exactly as it was.
 ## The technical mechanism, briefly
 
 At boot, once the panel microcontroller's first status report comes
-in, the firmware checks two specific single-bit fields in that
-report - electrically, two particular physical buttons on the left
-deck's panel. If both read as "not held," the unit boots normally; if
-either reads as "held," it starts the diagnostic-menu task instead of
-normal operation. This is the classic "hold a button combo while
-powering on" service-mode pattern used across a lot of consumer
-electronics, not a flaw.
+in, the firmware checks two specific single-bit fields in that report,
+plausibly - but, per the live-test result above, not yet confirmed to
+be - two particular physical buttons on the left deck's panel. This is
+the classic "hold a button combo while powering on" service-mode
+pattern used across a lot of consumer electronics, not a flaw; exactly
+what triggers it on this unit is still being pinned down (see the
+caveat above).
 
 The menu also isn't purely a one-time boot decision - the running
 firmware can be told, over its normal internal command mechanism, to
