@@ -12,7 +12,9 @@ separate handshake/keepalive client).
 
 import argparse
 import io
+import os
 import socket
+import struct
 import sys
 import threading
 import time
@@ -27,6 +29,32 @@ PORT_RIGHT = 45125
 
 WIDTH = 800
 HEIGHT = 480
+
+SYSEX_HDR = [0x00, 0x40, 0x05, 0x00, 0x00, 0x00, 0x14, 0x00]
+
+
+def fnv1a_32(data: bytes) -> int:
+    """Standard 32-bit FNV-1a hash."""
+    h = 0x811C9DC5
+    for b in data:
+        h ^= b
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def derive_session_key(host_name: str = "PioneerDJ") -> int:
+    """Derive 32-bit FNV-1a session key from host name (padded with 'Corporation', XOR 0xFF)."""
+    pad = "Corporation"
+    raw = host_name.encode("ascii")[:8]
+    while len(raw) < 8:
+        raw += pad[len(raw) % len(pad)].encode("ascii")
+    xored = bytes(b ^ 0xFF for b in raw)
+    return fnv1a_32(xored)
+
+
+def compute_challenge_response(challenge: int, key: int) -> int:
+    """Compute FNV1A(challenge || (challenge XOR key)) big-endian."""
+    return fnv1a_32(struct.pack(">II", challenge, challenge ^ key))
 
 
 def crc16_ccitt_false(data: bytes) -> int:
