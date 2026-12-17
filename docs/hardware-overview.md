@@ -120,10 +120,13 @@ The i.MX6 side keeps its Linux root filesystem, kernel, and U-Boot
 environment on two redundant NAND banks, internally labelled
 `bootargs_nand_A` and `bootargs_nand_B`:
 
-- **Bank A**: one complete copy of the i.MX6 Linux system (kernel,
-  rootfs, boot environment).
-- **Bank B**: the alternate/previous copy, providing a fallback if
-  bank A is corrupted by a bad update or power loss during flash.
+- **Bank A** / **Bank B**: each is a full copy of the **kernel image
+  only** (`images/uImage`, written to `/dev/mtd3` and `/dev/mtd4`
+  respectively - confirmed directly from the updater binary's own
+  `"Linux Kernel Bank A"` / `"Linux Kernel Bank B"` strings and its
+  `NandDownloader` call sites). The root filesystem (`/dev/mtd5`) and
+  every other partition are written once, with no second copy -
+  only the kernel gets this redundant-bank treatment.
 
 The bootloader's `bootargs_nand_A` / `bootargs_nand_B` variables tell
 it which bank to boot from. The update tool (`NandDownloader` /
@@ -206,17 +209,47 @@ performed.
 
 ### Who changes `kernel_bank`?
 
-The device-side updater binary contains logic for writing U-Boot
-environment variables. Analysis of this binary shows:
+**Correction (2026-12-18): an earlier pass of this analysis concluded
+there was no code path that ever writes `kernel_bank=B`. A direct
+re-decompilation of the updater's `main()` function found that
+conclusion was wrong** - there is a real toggle, just not a fully
+pinned-down one. What's actually there:
 
-- **`kernel_bank=A` is present in `fw_env.txt`** inside `DDJRZX.UPD`
-- The updater copies `fw_env.txt` to `/tmp/fw_env.txt` and runs `fw_initenv /tmp/fw_env.txt NAND` to initialize NAND env from it, which writes **all** environment variables — including `kernel_bank=A` — to the NAND env partition on every update
-- Kernel images live at `/images/uImage` inside `DDJRZX.UPD`, referenced as `/dev/mtd3` (Bank A) and `/dev/mtd4` (Bank B)
-- `fw_setenv` and `fw_printenv` are available in the updater binary, but **no code path was found** that writes `kernel_bank=B` or toggles between banks
-- The updater knows about both banks (`/dev/mtd3` = Bank A, `/dev/mtd4` = Bank B) and has `nandwrite`/`flash_erase` code for both, but the **bank selection logic always targets the bank specified by `kernel_bank`**, which is reset to `A` by `fw_env.txt`
+- **`kernel_bank=A` is present in `fw_env.txt`** inside `DDJRZX.UPD`.
+  The updater copies `fw_env.txt` to `/tmp/fw_env.txt` and runs
+  `fw_initenv /tmp/fw_env.txt NAND` early in `main()`, which writes
+  every variable in that file - including this one - to the NAND env
+  partition. Whether this step alone resets the live bank selector
+  back to `A` on every update (independent of anything later in
+  `main()`) was not checked directly against the actual shipped
+  `fw_env.txt` contents in this pass.
+- **Later in the same `main()` function**, in the code path taken for
+  a normal (non-dual-target) update, the updater does run:
+  ```c
+  current = Shell::getEnv("kernel_bank");
+  // ... later ...
+  if (current.compare(<something>) == 0) { new_value = LITERAL_1; }
+  else                                     { new_value = LITERAL_2; }
+  Shell::setEnv("kernel_bank", new_value);
+  ```
+  This is a genuine, data-driven **toggle** - it reads the bank that
+  was active, and writes back one of two different values depending
+  on a comparison - not a hardcoded reset to a fixed bank. The exact
+  text of `LITERAL_1`/`LITERAL_2` (presumably `"A"`/`"B"`, but not
+  confirmed) and the comparison target were not resolved from the
+  string table alone; they sit in a data/pointer-table region that
+  needs a direct memory read in Ghidra to pin down.
+- The **dual-target update path** (the one that flashes *both* kernel
+  banks in a single run) takes a different branch after the update
+  finishes, which runs several shell commands but does **not** call
+  `Shell::setEnv("kernel_bank", ...)` at all in that branch. Whether
+  `kernel_bank` ends up changed in that case depends entirely on
+  whether `fw_initenv`'s earlier write (first bullet above) already
+  set it from `fw_env.txt`'s shipped content.
 
-**Conclusion**: The updater **resets `kernel_bank` to `A`** after every
-update based on static analysis. There is no static-evidence code path
-that writes `kernel_bank=B`. **This remains unconfirmed on live
-hardware.** All claims about bank-switching behavior are hypotheses
-pending live verification.
+**Conclusion**: `kernel_bank` is not simply hardcoded to `A` by the
+updater - there is a real toggle in the normal update path. But the
+exact values it toggles between, and the net effect of the dual-target
+path, remain open. **This is still unconfirmed on live hardware** - no
+power-on or serial testing was performed; treat this as a corrected
+but still-incomplete static-analysis finding, not a settled fact.

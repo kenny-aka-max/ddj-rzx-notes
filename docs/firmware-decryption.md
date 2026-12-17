@@ -140,21 +140,33 @@ signature or SHA gate stopping it.
 
 ## A/B NAND banks
 
-The embedded Linux side stores its firmware across **two redundant
-NAND flash banks**, labelled internally `bootargs_nand_A` and
-`bootargs_nand_B`. The `update` binary (`NandDownloader` /
-`UbootNandDownloader` / `UbifsNandDownloader`) uses these bootargs to
-select which bank to write to. This is a standard A/B partition
-pattern:
+The embedded Linux side keeps **two redundant copies of the kernel
+image only** - not the whole system - across two NAND partitions:
 
-- **Bank A**: holds one complete copy of the i.MX6 Linux root
-  filesystem, kernel, and U-Boot environment.
-- **Bank B**: holds the previous (or alternate) copy, providing a
-  fallback if an update corrupts the active bank.
+- `/dev/mtd3`, labelled in the updater's own strings as `"Linux Kernel
+  Bank A"`.
+- `/dev/mtd4`, labelled `"Linux Kernel Bank B"`.
 
-The bootloader can be pointed at either bank, so an interrupted or
-bad flash of bank A can be recovered by telling U-Boot to boot from
-bank B instead, and vice versa. The updater tool selects which bank
-to target when it pushes the new image; it does not automatically
-flip the active bank after a successful write unless explicitly told
-to do so.
+Both are written from the same `images/uImage` file; U-Boot keeps
+matching per-bank boot-argument environment variables,
+`bootargs_nand_A` and `bootargs_nand_B`, so it can be pointed at
+either one. This is the standard embedded-Linux A/B pattern for a
+crash-safe kernel update: write the new kernel to the *inactive*
+bank, verify the write, then flip the boot selector - so a failed or
+interrupted update to one bank can't leave the unit unable to boot.
+
+The root filesystem (`/dev/mtd5`, `images/rootfs.cramfs`) and the
+other partitions (`u-boot.bin.nand` on `/dev/mtd0`, `pdj.tar.gz` on
+`/dev/mtd7`, `gui.tar.gz` on `/dev/mtd9`, plus a UBIFS-formatted
+target) are each written once, with **no A/B pair** - only the kernel
+gets the redundant-bank treatment.
+
+The `update` binary's own logic for which bank becomes active is a
+genuine environment-variable toggle (it reads the current
+`kernel_bank` value, compares it, and writes one of two values back),
+not a hardcoded reset to a fixed bank - but the exact two values it
+toggles between, and whether a dual-target update (one that flashes
+both banks in the same run) also flips the selector afterward, were
+not fully pinned down from the binary alone. Treat "which bank is
+active after an update" as a real but not completely nailed-down
+mechanism, not a settled fact.
