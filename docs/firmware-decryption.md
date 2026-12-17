@@ -111,3 +111,50 @@ information: it tells you this firmware isn't permanently opaque, and
 points at where the legitimate key actually comes from, without this
 project needing to redistribute anything Pioneer hasn't already
 chosen to publish itself (via the GPL release).
+
+## Integrity checks on the update process (or lack thereof)
+
+Reverse-engineering of the update path (`decrypt_update.sh`, the
+`update` binary, and `UbifsNandDownloader`) found **no internal SHA
+hash, HMAC, RSA/ECDSA signature, or any other cryptographic integrity
+check** on the decrypted firmware content itself. What the device does
+verify:
+
+- **Container-level CRC32**: the AES-encrypted `DDJRZX.UPD` payload has
+  a 12-byte NUL-padded model-ID string + little-endian CRC32 of the
+  encrypted body. This is checked by the PC-side updater before
+  transfer and is **not** a cryptographic signature - it guards against
+  accidental corruption during download, not against tampering.
+- **Flash write verification**: after programming each NAND block,
+  `nanddump` + `md5sum` is used to confirm the bytes were written
+  correctly to the physical flash. This checks that the write
+  succeeded, not that the content is authentic.
+
+**Consequence**: once you have the AES key (obtained from Pioneer's
+own GPL compliance release for the XDJ-RX, as documented above), you
+can modify the decrypted `DDJRZX.UPD` contents however you like,
+re-encrypt it with `losetup -e aes` using the same key, and flash it
+to the unit via the same TCP port `10000` path. The device will
+decrypt your modified image and program it without any internal
+signature or SHA gate stopping it.
+
+## A/B NAND banks
+
+The embedded Linux side stores its firmware across **two redundant
+NAND flash banks**, labelled internally `bootargs_nand_A` and
+`bootargs_nand_B`. The `update` binary (`NandDownloader` /
+`UbootNandDownloader` / `UbifsNandDownloader`) uses these bootargs to
+select which bank to write to. This is a standard A/B partition
+pattern:
+
+- **Bank A**: holds one complete copy of the i.MX6 Linux root
+  filesystem, kernel, and U-Boot environment.
+- **Bank B**: holds the previous (or alternate) copy, providing a
+  fallback if an update corrupts the active bank.
+
+The bootloader can be pointed at either bank, so an interrupted or
+bad flash of bank A can be recovered by telling U-Boot to boot from
+bank B instead, and vice versa. The updater tool selects which bank
+to target when it pushes the new image; it does not automatically
+flip the active bank after a successful write unless explicitly told
+to do so.

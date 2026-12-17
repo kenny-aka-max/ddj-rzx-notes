@@ -113,3 +113,110 @@ network listener - the unit itself has no "ask it to draw track info"
 API; the *PC* is expected to be the one rendering frames to send. See
 [`network-protocol.md`](network-protocol.md) for what's known about
 that link.
+
+## Storage: NAND flash banks A and B
+
+The i.MX6 side keeps its Linux root filesystem, kernel, and U-Boot
+environment on two redundant NAND banks, internally labelled
+`bootargs_nand_A` and `bootargs_nand_B`:
+
+- **Bank A**: one complete copy of the i.MX6 Linux system (kernel,
+  rootfs, boot environment).
+- **Bank B**: the alternate/previous copy, providing a fallback if
+  bank A is corrupted by a bad update or power loss during flash.
+
+The bootloader's `bootargs_nand_A` / `bootargs_nand_B` variables tell
+it which bank to boot from. The update tool (`NandDownloader` /
+`UbootNandDownloader` / `UbifsNandDownloader`) targets a specific
+bank when pushing new firmware; a successful write does **not**
+automatically flip the active bank unless explicitly commanded to do
+so. This is the classic A/B redundancy pattern: an interrupted or bad
+flash of bank A can be recovered by telling U-Boot to boot from bank
+B instead, and vice versa.
+
+For more on how firmware is pushed to these banks - including the
+absence of any internal SHA/signature check that would stop modified
+firmware from being re-encrypted and flashed - see
+[`firmware-decryption.md`](firmware-decryption.md).
+
+### Selecting which bank boots (`kernel_bank`)
+
+The active bank is controlled by a single U-Boot environment variable,
+`kernel_bank`, read at boot time:
+
+| Variable | Value | Meaning |
+|----------|-------|---------|
+| `kernel_bank` | `A` or `B` | Which NAND bank's kernel to boot |
+| `bootargs_nand_A` | `nand read ${loadaddr} 0x500000 0x700000` | Read kernel_a from NAND offset `0x500000` |
+| `bootargs_nand_B` | `nand read ${loadaddr} 0xF00000 0x700000` | Read kernel_b from NAND offset `0xF00000` |
+| `bootcmd_nand` | `run bootargs_base bootargs_nand bootargs_nand_${kernel_bank}; bootm` | Appends `_A` or `_B` based on `kernel_bank` |
+
+The `partition` layout from `fw_env.txt` confirms the offsets:
+`3M(boot),1M(bb1),1M(env),10M(kernel_a),10M(kernel_b),...`
+
+**To check** (on a live unit with serial/U-Boot access):
+```
+printenv kernel_bank
+```
+
+**To switch banks** (on a live unit with serial/U-Boot access):
+```
+setenv kernel_bank B
+saveenv
+reset
+```
+
+**Status**: Documented from static analysis of `fw_env.txt` inside the
+`DDJRZX.UPD` update payload. **Not verified against a live unit** - no
+power-on or serial testing was performed. Treat all `kernel_bank` claims
+as unverified hypotheses.
+
+### Device-side updater bank logic (`update` binary in `DDJRZX.UPD`)
+
+The device-side updater binary inside `DDJRZX.UPD` contains references
+to both banks:
+
+- `kernel_bank` → `Linux Kernel Bank A` → `/dev/mtd3` → `images/uImage`
+- `kernel_bank` → `Linux Kernel Bank B` → `/dev/mtd4` → `images/uImage`
+- `bootargs_nand_A` / `bootargs_nand_B` are referenced during update
+- `fw_setenv` and `fw_printenv` are present — the updater can set and
+  read U-Boot environment variables
+- `fw_initenv /tmp/fw_env.txt NAND` — the env partition is written
+  during updates
+- `nandwrite`, `flash_erase`, and `md5sum` verification are used
+  for flash writes
+
+**No bank-selection UI was found** in `DDJUpdate.exe` (PC-side) or
+`pcupdate.dll` (HID communication layer). Both contain zero references
+to `kernel_bank`, `bootargs_nand`, `kernel_a`, `kernel_b`, `env`, or
+`bank`. The PC-side updater appears to send the firmware image over
+TCP port `10000`, leaving the bank decision to the device-side updater
+binary.
+
+**`saveenv` persistence**: U-Boot's `saveenv` command is present with
+help text "save environment variables to persistent storage." The `env`
+partition (`1M(env)`) exists in the partition map, and the updater
+writes `fw_env.txt` to it via `fw_initenv`. However, `saveenv`
+surviving a power cycle on a production unit has **not** been
+live-tested.
+
+**Status**: All device-side updater findings are from static analysis
+of the decrypted update payload. No live hardware verification was
+performed.
+
+### Who changes `kernel_bank`?
+
+The device-side updater binary contains logic for writing U-Boot
+environment variables. Analysis of this binary shows:
+
+- **`kernel_bank=A` is present in `fw_env.txt`** inside `DDJRZX.UPD`
+- The updater copies `fw_env.txt` to `/tmp/fw_env.txt` and runs `fw_initenv /tmp/fw_env.txt NAND` to initialize NAND env from it, which writes **all** environment variables — including `kernel_bank=A` — to the NAND env partition on every update
+- Kernel images live at `/images/uImage` inside `DDJRZX.UPD`, referenced as `/dev/mtd3` (Bank A) and `/dev/mtd4` (Bank B)
+- `fw_setenv` and `fw_printenv` are available in the updater binary, but **no code path was found** that writes `kernel_bank=B` or toggles between banks
+- The updater knows about both banks (`/dev/mtd3` = Bank A, `/dev/mtd4` = Bank B) and has `nandwrite`/`flash_erase` code for both, but the **bank selection logic always targets the bank specified by `kernel_bank`**, which is reset to `A` by `fw_env.txt`
+
+**Conclusion**: The updater **resets `kernel_bank` to `A`** after every
+update based on static analysis. There is no static-evidence code path
+that writes `kernel_bank=B`. **This remains unconfirmed on live
+hardware.** All claims about bank-switching behavior are hypotheses
+pending live verification.
