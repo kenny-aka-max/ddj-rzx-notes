@@ -101,6 +101,19 @@ The official updater (`DDJUpdate.exe`) handles two separate update targets, matc
    - The `update` binary (`NandDownloader` / `UbootNandDownloader` / `UbifsNandDownloader`) expects `release.txt` and `fw_env.txt`, uses A/B NAND partitions (`bootargs_nand_A` / `bootargs_nand_B`), and verifies flash writes via `nanddump` + `md5sum`.
 3. **AM3352 / DSP / Panel MCU Side (`DDJ-RZX_UP.upd`)**:
    - The `DDJ-RZX_UP.upd` container holds the sub-images for the **AM3352** RTOS (`main_image`), **DSP**, and the two **M16C/64A** panel microcontrollers (`SUB` / `SUB_B` / `EUP` / `EUP_B`), which are flashed over the AM3352's internal links (SPI / shared memory).
+   - That internal link is a dedicated SPI bridge, `/dev/spidev2.0` on
+     the i.MX6 side, separate from the panel-scanning SPI link
+     documented in [`panel-link-protocol.md`](panel-link-protocol.md).
+     It exchanges fixed 232-byte frames in each direction (CRC-16 over
+     the first 48 bytes on the way out, over 230 bytes on the way
+     back, byte-swapped to big-endian on the wire), polled roughly
+     every 500 microseconds by a dedicated real-time-priority thread.
+     A single command byte in the outgoing frame (`0xA5`) is what
+     actually puts the AM3352 side into update mode and is what the
+     i.MX6 updater waits to see acknowledged before it starts flashing
+     anything - this is the concrete mechanism behind the "### UPDATE
+     START ... ### / ### Waiting for Update Start Acknowledgement from
+     AM3352... ###" messages the updater prints.
 
 ## Why document this at all
 

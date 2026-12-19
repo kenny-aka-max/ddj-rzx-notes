@@ -95,11 +95,39 @@ the two AM3352-sent command-code values do once they reach the panel:
   separate from the serial link itself, not yet tied to a specific
   physical function.
 
+### Full byte-level frame correlation, both panels, both directions (now independently confirmed from the M16C side)
+
+The M16C/64A firmware images (`sub.bin`/left panel, `eup.bin`/right
+panel) have since been fully disassembled (118 and 149 functions
+respectively, all switch-jump tables resolved) rather than only
+inferred from the AM3352 side. That closes the gap: every frame size
+and CRC range below is now confirmed from *both* ends of the link, not
+just the ARM side building/parsing it.
+
+| | Left panel | Right panel |
+|---|---|---|
+| Status frame (panel → AM3352) | **92 bytes**, CRC-16 over all 90 payload bytes (offsets `0x00-0x59`), CRC stored at `0x5A/0x5B` | **108 bytes**, CRC-16 over all 106 payload bytes (offsets `0x00-0x69`), CRC stored at `0x6A/0x6B` |
+| Command frame (AM3352 → panel) | 64 bytes (62 data bytes + 2-byte CRC) | 64 bytes (62 data bytes + 2-byte CRC) |
+| ARM-side builder/parser | `FUN_8002F9AC` (build) / `FUN_80031970` (parse) | `FUN_8003066C` (build) / `FUN_8002FF2C` (parse) |
+| M16C-side builder/handler | status frame built by its own frame-builder function; command frame validated by its own receive handler (both per-panel, mirrored designs on shifted RAM bases) | same design, shifted RAM base and a different handshake-flag pair from the left panel |
+
+Both ends check the CRC the same logical way: the M16C side uses its
+own on-chip hardware CRC-16 unit (seeded `0xFFFF`), while the AM3352
+side uses an equivalent software CRC-16 table and accepts a frame when
+the CRC residue over the *whole* frame (including the frame's own
+trailing CRC bytes) comes out to zero. The two panels mirror the same
+protocol design with different RAM addresses and GPIO handshake pins,
+not a different protocol.
+
 ### What's still open
 
 - The semantic meaning of the two per-state lookup tables inside the
   20-byte LED section (likely per-key colour/preset data).
-- Which physical silkscreen LED corresponds to each of the 96 bitmap
-  slots (needs either the still-unobtained schematics or a live probe).
+- Which physical silkscreen LED, button or analog control corresponds
+  to each bitmap slot, keymatrix row/column, or analog channel (needs
+  either the still-unobtained schematics or a live, one-control-at-a-time
+  probe - see [`../data/keymatrix_left.tsv`](../data/keymatrix_left.tsv)
+  and [`../data/keymatrix_right.tsv`](../data/keymatrix_right.tsv) for
+  the current, unlabelled slot layout).
 - What command code 1 is actually meant to trigger.
 - The tick rate behind the state machine's shared countdown timer.

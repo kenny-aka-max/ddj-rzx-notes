@@ -64,6 +64,7 @@ XDJ-RX.
 | [`docs/shell-access.md`](docs/shell-access.md) | The Linux side's serial-console login path - what's there and what it would take to use it, without providing any credential |
 | [`docs/firmware-decryption.md`](docs/firmware-decryption.md) | The update-file container format, and where the decryption key would need to come from (not provided here) |
 | [`docs/config-utility-protocol.md`](docs/config-utility-protocol.md) | Pioneer's own DDJ-RZX Setting Utility's wire protocol - plain USB vendor control transfers, not HID, with a live-captured "set value" command |
+| [`docs/emulation.md`](docs/emulation.md) | Running the real, unmodified i.MX6/Linux player binary under QEMU with faked devices - a working build, what it does and doesn't cover, and how to reproduce it |
 
 ## What's *not* in here (on purpose)
 

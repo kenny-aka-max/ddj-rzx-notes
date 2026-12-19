@@ -22,14 +22,31 @@ To actually get a shell this way, on hardware you own, you would need:
 1. **Physical access to the serial console's UART pins** on the
    board, plus a basic 3.3V-logic USB-serial adapter (115200 baud,
    8N1) - this means opening the case; it is not accessible over the
-   USB or network connections used for normal operation.
+   USB or network connections used for normal operation. The exact
+   init-script chain that always brings this console up is ordinary
+   and worth naming precisely, since it shows there's no special
+   trigger or hidden mode involved: `/etc/inittab` has a `respawn`
+   entry for `/etc/rc.d/rc_mxc.S`, which runs `getty -L ttymxc0 115200
+   vt100` whenever the kernel's own boot argument
+   (`console=ttymxc0,115200`, present in every firmware version
+   examined) names that port - it's the kernel's primary console, not
+   an optional add-on.
 2. **The root account's password** - which is not published here, in
    any form (not the plaintext, not the password hash, not a
-   suggested value). The account is secured by a password like any
-   normal Linux system; recovering it is left entirely as an exercise
-   for whoever wants to pursue it on their own hardware, through
-   whatever lawful means they choose (the password itself is not
-   something this project obtained or is distributing).
+   suggested value), **even though this project has since located the
+   exact `/etc/shadow` entry for it** while examining the decrypted
+   filesystem. The reason for withholding it specifically: that entry
+   is baked into the shipped firmware image itself, so it is very
+   likely identical across *every* DDJ-RZX unit in circulation, not
+   unique to one person's hardware - publishing a crackable credential
+   here would be publishing a skeleton key for other people's units,
+   not just documenting your own. If you own a unit and want serial
+   shell access to it, the entry is sitting in plain text in your own
+   decrypted firmware's `/etc/shadow` (reachable by the same decryption
+   process documented in [`firmware-decryption.md`](firmware-decryption.md));
+   read it from there yourself and crack or replace it locally with
+   ordinary tools (`hashcat`/`john`), rather than relying on a copy
+   published for the world.
 
 Neither of these is a flaw being disclosed for the first time - a
 standard serial-console login prompt with password authentication is
@@ -37,6 +54,22 @@ exactly what you'd expect to find on this class of embedded Linux
 device, and is intentionally documented here only as a factual
 description of existing, ordinary device behavior - not as a
 how-to for defeating anything.
+
+## No other way in over the network
+
+A full audit of the decrypted filesystem's `rc.conf` service list and
+the actual binaries present confirms there is no network-reachable
+shell path at all: `dropbear`, `sshd`, `boa` (the listed HTTP
+server), and `telnetd` are all named in `rc.conf` but their binaries
+are simply **absent** from this build - they were never installed,
+not disabled. `inetd.conf` lists a handful of legacy service entries
+but `inetd` itself is never started. The only genuinely active network
+service, beyond the update-mode ports already documented elsewhere, is
+the per-screen `imageRecv` image stream (see
+[`screen-protocol.md`](screen-protocol.md)). The separate
+`recv_image`/`serve_image` UDP-multicast manufacturing-line
+flash-recovery tool exists in the filesystem but is dormant - nothing
+starts it during normal operation.
 
 ## A USB HID shell was looked for, and not found
 
