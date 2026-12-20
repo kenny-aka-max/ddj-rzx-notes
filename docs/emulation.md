@@ -1,181 +1,369 @@
-# Running the DDJ-RZX's Linux side under QEMU
+# Running the DDJ-RZX under QEMU - with real DJ software attached
 
-This documents a working software emulation of the i.MX6 ("Linux/GUI")
-side of the DDJ-RZX, built independently by a companion research
-effort using the [`cdj-nxs2-qemu`](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu)
-project's approach for Pioneer's i.MX6-based players. The **real**
-Pioneer player binary (`lcdapp`) runs, unmodified, inside a QEMU guest -
-it is not reimplemented or simulated, just given fake devices to talk
-to. This is useful for preservation (running the unit's software
-without the hardware) and for safely exploring its behavior without
-risking a real device.
+This documents a working software emulation of the DDJ-RZX's i.MX6
+("Linux/GUI") side, built by a companion research effort on top of the
+[`cdj-nxs2-qemu`](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu) (GPL-2.0-or-later)
+project's approach for Pioneer's i.MX6-based players, plus a separate
+USB/IP virtual-device layer that lets **real, unmodified official DJ
+software** (VirtualDJ, and partially rekordbox 6) on the same Windows PC
+recognize and drive the emulated unit over USB and network, exactly as it
+would a physical one.
 
-Only the i.MX6 Linux side is emulated this way. The AM3352 RTOS side
-(panel scanning, audio DSP, MIDI/SysEx, the physical M16C panel MCUs)
-is **not** executed - see "What this does not do" below.
+The **real** Pioneer player binary (`lcdapp`) runs unmodified inside the
+QEMU guest; nothing in it is patched, patched-in, or reimplemented. This is
+useful for preservation (running the unit's software without the physical
+hardware) and for interoperability testing (checking how official or
+third-party software actually talks to the device, without needing a spare
+unit to risk).
 
-## How it works: a real kernel, fake devices
+Only the i.MX6 Linux side is executed. The AM3352 RTOS side (real panel
+scanning, audio DSP, the physical M16C panel MCUs) is **not** run anywhere
+in this setup - see "What this does not do" below for exactly what's
+faked versus real.
 
-The vendor's own kernel image can't boot on a generic QEMU machine -
-it contains Pioneer's i.MX6 board-bring-up code (DDR training, clock
-tree, UART/USB/SPI register setup) wired to the *real* chip's memory
-addresses, which don't exist on QEMU's generic `virt` board. Booting
-it there crashes immediately in an exception loop before anything
-useful happens, the same failure mode you'd expect from running the
-wrong board's firmware on different hardware.
+## Part 1: booting the real player binary in QEMU
 
-The working approach instead:
+### Why the vendor kernel can't boot on stock QEMU
 
-1. Builds a **stock, generic Linux kernel** (kernel.org source, not
-   the vendor's) for QEMU's `virt` machine - a kernel with no
-   Pioneer-specific hardware assumptions.
-2. Repacks the DDJ-RZX's own **initramfs/rootfs** (extracted from the
-   already-decrypted firmware update, see
-   [`firmware-decryption.md`](firmware-decryption.md)) to run under
-   that generic kernel.
-3. Pre-loads a small `LD_PRELOAD` shared library (a "stand-in" library,
-   the same mechanism `cdj-nxs2-qemu` uses for other Pioneer i.MX6
-   players such as the XDJ-RX) that intercepts the handful of
-   `open`/`ioctl`/`mmap` calls the real player binary makes to talk to
-   hardware, and answers them itself instead of needing real silicon.
+The vendor's own kernel image won't boot on a generic QEMU machine - it
+contains Pioneer's i.MX6 board bring-up code (DDR training, clock tree,
+UART/USB/SPI register setup) wired to the *real* chip's memory addresses,
+which don't exist on QEMU's generic `virt` board (whose PL011 UART, DRAM
+base, etc. are all at different addresses). Booting it there crashes
+immediately in an exception loop before anything useful happens - this was
+independently confirmed by directly reading QEMU's own `-d int` exception
+logs from four separate attempts (`virt`, `versatile`, `vexpress`,
+`mcimx6ul-evk`), every one of which produced nothing but repeated identical
+Data/Prefetch/Undefined-Instruction exceptions and zero boot output.
 
-The player binary itself (`/root/pdj/lcdapp`) is never patched or
-recompiled - every byte of it is the vendor's own code, exactly as
-shipped. Only its view of "the hardware" is faked.
+### The working approach: a stock kernel, fake devices
+
+1. A **stock, generic Linux kernel** (kernel.org source, not the vendor's)
+   built for QEMU's `virt` machine - no Pioneer-specific hardware
+   assumptions at all.
+2. The DDJ-RZX's own **rootfs/initramfs**, repacked from the
+   already-decrypted firmware update (see
+   [`firmware-decryption.md`](firmware-decryption.md)) to run under that
+   generic kernel, completely unmodified.
+3. A small `LD_PRELOAD` shared library (a "stand-in", the same mechanism
+   `cdj-nxs2-qemu` uses for its other i.MX6 players, e.g. the XDJ-RX) that
+   intercepts the handful of `open`/`ioctl`/`mmap` calls the real player
+   binary makes to talk to hardware, and answers them itself.
 
 ### Devices the stand-in library fakes
 
-The real player opens a fixed, small set of devices on boot; each one
-needed its own stand-in, worked out by decompiling the player's own
-device-access functions:
+Worked out by decompiling the player's own device-access functions, one
+stand-in device at a time, by watching the serial console for the next
+thing it tried to open and failed on:
 
 | Device | What it's for | Stand-in behavior |
 |---|---|---|
 | `/dev/gpiodrv` | 21 GPIO lines (panel buttons/LEDs) | Reports idle-high |
-| `/dev/ak4187_0/1/2-0048` | the three touch controllers | Forwards real mouse/touch events from QEMU's virtual tablet device |
-| `/dev/mxc_ipu` | i.MX6 Image Processing Unit (the display pipeline) | Answers the format/config `ioctl`s and backs the frame-buffer `mmap`s with real memory |
-| `/dev/fb0`/`fb1`/`fb2`/`fb4` | the unit's framebuffers | `fb0` is blitted to QEMU's own virtio-gpu output so the GUI is visible in a window; the others alias it |
-| `/dev/spidev2.0` | the SPI bridge to the AM3352 RTOS (panel/button state) | Answers the player's polls - see "The SPI bridge protocol" below |
+| `/dev/ak4187_0/1/2-0048` | the three touch controllers | Forwards real mouse/touch events from QEMU's virtual tablet device, scaled into the controller's own ADC coordinate range |
+| `/dev/mxc_ipu` | i.MX6 Image Processing Unit (display + video-overlay pipeline) | Answers the format/config `ioctl`s, backs frame-buffer `mmap`s with real memory, and (once the video-overlay path mattered - see Part 3) copies the decoded video buffer onto the output buffer the player reads back |
+| `/dev/fb0`/`fb1`/`fb2`/`fb4` | the unit's three screens' framebuffers | `fb0`/`fb2`/`fb4` (center/left/right) are blitted to QEMU's own virtio-gpu output, genuinely visible in a window |
+| `/dev/spidev2.0` | the SPI bridge to the AM3352 RTOS (panel/button/USB state) | Answers the player's polls with a synthetic panel-state frame - see "The SPI bridge protocol" below |
 
 With every one of those served, the player boots with **zero hardware
-errors** and its GUI genuinely renders on screen in a QEMU window -
-confirmed visually, not just inferred from logs. Touch input from the
-host's mouse is delivered through to the player's own touch-reading
-code and can be observed being read.
+errors** and its GUI genuinely renders on screen - confirmed visually, not
+just inferred from logs - and reacts to real touch input from the host's
+mouse.
 
-## The SPI bridge protocol (i.MX6 ↔ AM3352)
+## Part 2: the SPI bridge protocol (i.MX6 ↔ AM3352)
 
-This is the same link described from the firmware's own side in
-[`panel-link-protocol.md`](panel-link-protocol.md) (the AM3352 polls
-the M16C panel MCUs over SPI); from the i.MX6 Linux side, the player
-talks to the AM3352 the same way, over `/dev/spidev2.0` (ECSPI2).
-Getting a believable fake response out of the stand-in library turned
-out to need three separate fixes, found only by actually running it
-and decompiling the real failure paths:
+This is the same physical link described from the AM3352/M16C firmware's
+own side in [`panel-link-protocol.md`](panel-link-protocol.md); from the
+i.MX6 Linux player's side, it talks to the AM3352 over `/dev/spidev2.0`
+(ECSPI2). Making the stand-in's fake response actually get accepted and
+acted on needed three separate, non-obvious fixes:
 
-1. **Frame length.** The transfer is **232 bytes** each way, not the
-   64 bytes an early guess assumed - the extra ~170 bytes carry panel
-   state the UI needs, and a response truncated to 64 bytes left that
-   state permanently stale.
+1. **Frame length is 232 bytes each way, not 64.** An early guess capped
+   the response at 64 bytes (the part that looked constant in early
+   captures); the extra ~170 bytes carry panel state the UI genuinely
+   needs, and a truncated response left that state permanently stale.
 2. **A CRC-16/X-25 check on the response.** The player computes a
-   CRC-16/X-25 (polynomial 0x8408, same algorithm used on the M16C
-   panel frames) over the first 230 bytes of the response and requires
-   it to match the 2 trailing CRC bytes, before it will act on the
-   response at all. An all-zero or otherwise CRC-invalid response is
-   silently discarded (the player just retries), which looked like a
-   closed "gate" at first but was actually a plain checksum reject.
-3. **A startup gate that opens on its own.** The response is also only
-   parsed once a background initialization thread inside the player
-   finishes its own startup sequence and sets a ready flag. That gate
-   turned out to already open correctly, on its own, once every device
-   the player depends on at startup was genuinely served (in particular
-   once the touch controllers stopped failing to open) - no patching of
-   the player was needed, or should be attempted; an earlier assumption
-   that the gate itself needed to be force-opened was based on a
-   transient initramfs corruption, not a real blocker.
+   CRC-16/X-25 (polynomial `0x8408`, the same algorithm used on the M16C
+   panel frames) over the first 230 bytes of the response and requires the
+   trailing 2 bytes to make that checksum's residue zero before it will
+   act on the response at all. A checksum-invalid response (an all-zero
+   frame, for instance) is **silently discarded** and retried - this
+   looked like a closed "gate" at first, but was actually a plain checksum
+   reject, with no gate involved.
+3. **A startup-completion flag that turns out to open on its own.** The
+   response is only parsed once a background thread inside the player
+   finishes its own startup sequence and sets a ready flag. An early
+   working theory assumed this flag might never be set in QEMU and
+   proposed binary-patching the player to force it open - that patch is
+   **not needed and should not be used**: once every device the player
+   depends on at startup is genuinely served (in particular, once the
+   touch controllers stop failing to open), the flag opens correctly on
+   its own, on the completely unmodified player binary. An earlier
+   "symptom" that looked like a permanently closed flag turned out to be
+   an unrelated single corrupted byte in a working copy of the initramfs,
+   not a real blocker.
 
 With all three addressed, the loop closes end-to-end: a synthetic SPI
-response reaches the player's parser, passes its CRC check, and
-produces a real, visible change in what's drawn on screen - using the
-unmodified player binary throughout.
+response reaches the player's parser, passes its checksum, and produces a
+real, visible change in what's drawn on screen - on the unmodified player
+binary throughout. The parsed fields include a play/transport state, a
+per-deck/mixer state, eight fader values, several knob/mixer values,
+jog/encoder position, and multiple pad/button groups, all wired to
+edge-triggered UI handlers (a field has to *change* between polls to
+produce a visible reaction, not just hold a value).
 
-### Response fields identified so far
+A field sweep found five distinct top-level screen states selected by
+particular response bits; two of them still have an undetermined meaning
+(both render as a blank/black screen in this testing, which may or may not
+match what the real unit shows in the same state) and are left as open
+questions rather than claimed answers.
 
-Decompiling the player's response-parsing function mapped out (at
-least) a play/transport-state field, per-deck/mixer state, eight fader
-values, several knob/mixer values, jog/encoder position, and multiple
-pad/button bit groups, each wired to the Linux-side UI through
-edge-triggered handlers (the UI only reacts when a field's value
-*changes* between polls, not on a constant value). A systematic sweep
-of this field space mapped five distinct top-level screen states; one
-renders an empty table/grid layout whose intended row content is not
-yet identified, and two produce an all-black frame whose meaning (deck
-view vs. an intentionally blank state) is also still open.
+## Part 3: getting real DJ software to recognize the emulated unit
 
-## What this does not do
+This is the newer and larger half of the work, and it closes most of what
+an earlier version of this document called "not currently exposed to
+Windows at all."
 
-This emulates **only the i.MX6 Linux/GUI side**. It is not a full
-emulation of the controller:
+### The two separate USB identities
 
-- **The AM3352 RTOS** (the side that actually scans the panel MCUs,
-  drives the DSP audio path, and owns the USB-MIDI/audio composite
-  device real DJ software connects to) is not executed anywhere in
-  this setup - stock QEMU has no machine model for that SoC family,
-  and building one is a much larger undertaking. Everything the SPI
-  bridge "returns" here is synthesized by the stand-in library, not
-  produced by real RTOS/panel-MCU code.
-- **It does not currently appear to Windows as a USB device at all.**
-  QEMU's `virt` machine has no emulated USB gadget controller for the
-  guest's own `g_ether` USB-network function to bind to, so the guest
-  boots without it being reachable from the host over USB. The
-  controller's USB-facing identity is actually two separate devices -
-  a network/screen interface and a separate audio+MIDI composite
-  interface - and getting either reachable from Windows (so that
-  VirtualDJ or rekordbox could in principle talk to the emulated unit)
-  would need a USB/IP-style virtual device export, built and tested
-  separately; that has not been attempted yet, and the full endpoint
-  descriptor set for the audio+MIDI identity is not fully recovered.
-- Audio output and MIDI input/output are not connected to anything
-  (no sound card is configured in the guest).
+The physical controller presents **two independent USB devices** down one
+cable:
 
-None of this is a dead end - it's accurately staged, unfinished work,
-not a wall. The next concrete steps that were identified are: pinning
-down the two still-ambiguous screen states, and (separately,
-optionally) prototyping a USB/IP export of the controller's real
-USB identity so that host-side DJ software could eventually be tested
-against the emulated unit over the network/screen path first.
+- **`2b73:000f`** - a CDC-ECM network adapter (Windows calls it a Belcarra
+  USBLAN device named "DDJ-RZX", obtaining `192.168.110.254/24` by DHCP
+  from the unit at `192.168.110.1`). This is the transport the
+  screen-image protocol rides on (see
+  [`screen-protocol.md`](screen-protocol.md)) - it is **not** audio or
+  MIDI.
+- **`2b73:0014`** - a composite media device: a Pioneer vendor-specific
+  audio interface (class `0xFF`, with an isochronous pair), a standard
+  UAC1 AudioControl interface (used only to group the MIDI interface, not
+  for standard audio), a MIDI-Streaming interface, and a HID interface.
+  This carries USB-MIDI (buttons/LEDs/the SysEx authentication handshake
+  described in [`security-handshake.md`](security-handshake.md)) and the
+  vendor isochronous audio path.
 
-## Reproducing this
+Decompiling the AM3352 firmware's own USB descriptor tables recovered the
+**exact, complete configuration descriptor** for `2b73:0014` - every
+interface, endpoint, and class-specific descriptor byte, cross-checked
+against Windows's own live Plug-and-Play view of a real connected unit
+(interface numbering, endpoint directions, HID report descriptor length,
+etc. all match).
+
+### A host-side USB/IP virtual device for `2b73:0014`
+
+[USB/IP](https://github.com/vadimgrn/usbip-win2) is a standard way to make
+a software-only USB device appear to Windows: a small server speaks the
+USB/IP wire protocol over a TCP socket, and a USB/IP client driver (on
+Windows, the open-source `usbip-win2`) presents whatever that server
+describes as a real local USB device, through a standard emulated USB host
+controller.
+
+A prototype server for exactly `2b73:0014`, built from the recovered
+descriptor tree above, answers:
+
+- Standard enumeration (device/config/string/HID descriptors, exactly as
+  recovered from the firmware).
+- The USB-MIDI SysEx authentication handshake (poll → device-ready →
+  host-hello → device-challenge → host-response → accept), reproducing the
+  real device's FNV-1a-based exchange described in
+  [`security-handshake.md`](security-handshake.md).
+- UAC endpoint sample-rate control (`SET_CUR`/`GET_CUR` on 44.1/48/96 kHz).
+- The `DDJ-RZX_Config.exe` vendor control-transfer protocol, for the parts
+  already documented in [`config-utility-protocol.md`](config-utility-protocol.md).
+- A control channel for injecting synthetic device→host MIDI (so button
+  presses / LED changes can be tested without real hardware).
+- The isochronous audio endpoints, currently answering with silence (no
+  real vendor audio protocol implemented yet).
+
+With this attached through `usbip-win2`, **Windows enumerates the emulated
+unit as a genuine USB Composite Device** - a MIDI endpoint named "DDJ-RZX",
+an audio endpoint, and a HID child device, all reporting no driver
+problems, indistinguishable at the PnP level from a real connected
+controller.
+
+### VirtualDJ: fully working, screens included
+
+With the USB/IP device attached and a small host-side network relay
+bridging the QEMU guest's emulated Ethernet to the loopback interface (so
+the guest's UDP discovery beacon and TCP screen connections can reach a
+real Windows process on `127.0.0.1`), **VirtualDJ connects to the emulated
+unit exactly as it would a physical one**:
+
+- It completes the USB-MIDI SysEx handshake once (an early attempt had a
+  response-timing bug that caused a 47,000-message handshake storm that
+  silently blocked VirtualDJ's window from ever opening - fixed by matching
+  the real device's "only announce ready while still unauthenticated"
+  behavior, confirmed by comparing against a real device's own USB capture).
+- It discovers the unit's screen service over the network plane and opens
+  TCP connections on three ports (one per screen).
+- It streams real `ClearVideo`/`DrawVideo` JPEG frames to the emulated
+  unit, which the real player binary decodes with its own `libjpeg` and
+  pushes through the i.MX6's image-processing-unit video-overlay path -
+  which needed its own stand-in fix (the overlay path is separate from the
+  plain framebuffer path used for the stock GUI, and wiring it through was
+  a second, distinct piece of work from Part 1's display stand-in).
+- The result, confirmed by screenshot: **VirtualDJ's actual deck screens
+  (waveform, hot cues, transport) render live on the three emulated
+  screens**, continuously updating as VirtualDJ's own UI changes.
+- Sending synthetic device→host MIDI through the USB/IP server's control
+  channel (e.g. a note for the Deck-2 MASTER button) makes VirtualDJ update
+  the corresponding controller LED back over the same MIDI link - proving
+  the control-surface path is genuinely two-way, not just handshake-deep.
+
+### rekordbox 6: screens work, MIDI control does not (yet)
+
+rekordbox 6 is a harder case, for a specific, now-understood reason: it
+only starts its DDJ-RZX network/screen manager once it has found an active
+Windows network adapter whose description is **exactly** `"DDJ-RZX"` - i.e.
+it's gated on the `2b73:000f` CDC-ECM network identity being present, which
+the USB/IP server above does not export (only the `2b73:0014` media
+identity is implemented). Confirmed by tracing rekordbox's own
+network-adapter-enumeration logic and temporarily supplying a fake matching
+adapter for testing purposes: once that condition is met, rekordbox's
+screen manager behaves exactly like VirtualDJ's - it performs the same UDP
+discovery, opens TCP connections (six ports, not three - rekordbox opens
+screen sub-channels VirtualDJ doesn't use), and streams real
+`DrawVideo`/`DrawImageAt` frames that render live on the emulated screens
+(confirmed by screenshot).
+
+USB-MIDI control did not come up in this testing, separately from the
+network/screen question - rekordbox's MIDI device-handshake path appears to
+depend on its own internal device-registration step that wasn't reached in
+this configuration, and remains unresolved. Implementing a second USB/IP
+device for the actual `2b73:000f` network identity (rather than faking an
+adapter for testing) is the natural next step, and would need reverse
+engineering that device's own USB protocol - not yet attempted.
+
+## What this still does not do
+
+- **The AM3352 RTOS itself is never executed.** Every SPI-bridge response,
+  every USB-MIDI reply, and every HID/audio answer described above is
+  synthesized by the stand-in/USB-IP layers from static analysis of the
+  firmware, not produced by real RTOS or panel-MCU code running anywhere.
+  Building an actual QEMU machine model for that SoC family would be a much
+  larger undertaking.
+- **Real audio is not implemented.** The vendor's isochronous audio
+  interface answers with silence; the actual vendor audio streaming
+  protocol (format, synchronization, `DDJ-RZXAudio.sys`'s own expectations)
+  has not been reverse-engineered or implemented.
+- **rekordbox's MIDI control surface doesn't come up**, and its real
+  `2b73:000f` network identity isn't emulated - only faked for testing
+  purposes, which isn't a stable setup to rely on.
+- Two display states reached by the SPI-bridge field sweep (Part 2) still
+  have no confirmed real-world meaning.
+
+None of this is a dead end - each is a scoped, understood next step, not a
+wall. The fact that both of the two most popular third-party DJ
+applications already render live video on the emulated unit's three
+screens, with VirtualDJ additionally driving real two-way MIDI control, is
+itself the headline result.
+
+## Reproducing the Part 1/2 emulation (boots the real player, interactive panel)
 
 You will need your own lawful copy of the DDJ-RZX firmware, already
-decrypted per [`firmware-decryption.md`](firmware-decryption.md) -
-this guide does not provide firmware, keys, or any extracted binary.
+decrypted per [`firmware-decryption.md`](firmware-decryption.md) - this
+guide does not provide firmware, keys, or any extracted binary.
 
-1. Build toolchain: a Linux-capable build environment (MSYS2/MinGW64
-   on Windows works) with a C compiler, `make`/`ninja`/`meson`, and
-   `clang`+`lld` (used to cross-build the guest kernel); the
-   [Zig](https://ziglang.org/) compiler (used to build the stand-in
-   library against an older glibc ABI matching the firmware's
-   userland).
-2. Clone [`cdj-nxs2-qemu`](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu)
-   and run its own build pipeline (`build.sh source patches vm linux`)
-   to get a patched `qemu-system-arm`, a stock Linux guest kernel, and
-   the base stand-in library.
-3. Write a model profile for the DDJ-RZX (`MODEL_LAUNCH=vm`,
-   `MODEL_LINUX_FAMILY=imx6-pdj`, player path `/root/pdj/lcdapp`),
-   following the pattern of that project's existing i.MX6 player
-   profiles (e.g. the XDJ-RX one).
-4. Add two new stand-in device kinds to serve `/dev/spidev2.0` and
-   `/dev/mxc_ipu` as described above - these are specific to this
-   controller and aren't in the upstream project.
-5. Rebuild the initramfs from your own decrypted firmware's
-   `rootfs.cramfs` + `pdj.tar.gz` + `gui.tar.gz`, unmodified.
-6. Boot. A roughly 800x480 display mode hint
-   (`video=Virtual-1:800x480` on the kernel command line) avoids a
-   cropped 640x480 default window.
+1. **Toolchain.** A Linux-capable build environment (MSYS2/MinGW64 on
+   Windows works) with a C compiler, `make`/`ninja`/`meson`, `clang`+`lld`
+   (cross-builds the guest kernel), and the [Zig](https://ziglang.org/)
+   compiler (builds the stand-in library against the older glibc ABI the
+   firmware's userland uses).
+2. **Get the framework.** Clone
+   [`cdj-nxs2-qemu`](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu). It
+   ships `build.sh`, `setup.sh`, and `start.sh` - read their own
+   `--help`/header comments; they are the actual supported entry points,
+   not something to reinvent. Run:
+   ```
+   ./build.sh source patches vm linux
+   ```
+   to get a patched `qemu-system-arm`, a stock Linux 6.12 guest kernel
+   built with clang/lld, and the base stand-in library built with Zig.
+3. **Add a model profile.** Under `models/`, a profile for this controller
+   sets (at minimum): `MODEL_FAMILY=i.MX6`, `MODEL_PLATFORM=linux`,
+   `MODEL_LINUX_FAMILY=imx6-pdj`, `MODEL_LAUNCH=vm`, `MODEL_GUEST_ARCH=arm`,
+   player path `/root/pdj/lcdapp`, your firmware file's name and SHA-256,
+   `MODEL_CONTAINER=aescbc_sector_iso`, `MODEL_KEY=byok` (bring your own
+   key - this project never embeds one), the rootfs mapping
+   (`images/rootfs.cramfs:/ images/pdj.tar.gz:/root images/gui.tar.gz:/root/gui`),
+   and a `MODEL_STANDINS` list naming each device row from the table in
+   Part 1 (`spidev`, `ipu`, three `fbdev` rows for the three screens, three
+   `tsc` rows for the touch controllers, plus the generic `imx6-pdj` family
+   rows for GPIO/udev/etc.).
+4. **Custom device kinds.** Two device "kinds" are specific to this
+   controller and aren't part of the upstream framework out of the box:
+   `spidev` (serves `/dev/spidev2.0`, implementing the frame-length/CRC
+   behavior from Part 2) and `ipu` (serves `/dev/mxc_ipu`, including the
+   video-overlay compositing used in Part 3). Both are small, self-written
+   C files (a few hundred lines each) built against the framework's own
+   stand-in build system - write them against the device-access behavior
+   you decompile from your own copy of `lcdapp`, the same way this was
+   originally worked out: watch the serial console for the next device
+   call the player makes and fails on, decompile what it expected, answer
+   it, repeat.
+5. **Set up and start.** From a fresh clone:
+   ```
+   ./setup.sh --model <your-model-id>
+   ./start.sh --model <your-model-id>
+   ```
+   `setup.sh --dry-run` shows every step without changing anything first,
+   if you want to see what it will do. A roughly-800×480 display mode hint
+   (`video=Virtual-1:800x480` on the kernel command line, or an equivalent
+   `--win-size`/zoom-to-fit display option) avoids a cropped or tiny
+   window.
 
-This is a from-scratch build process, not a one-command script -
-expect to iterate on the stand-in library the same way this was
-originally worked out, by watching the serial console for the next
-device the player tries to open and failing on, and decompiling what
-it expected.
+This is a from-scratch build, not a one-command script for *this*
+controller specifically - the framework's build/setup/start pipeline is
+real and reusable, but the two custom device kinds and the model profile
+are work you do yourself, following the same iterative decompile-and-serve
+process this was originally worked out with.
+
+## Reproducing Part 3 (real DJ software attached)
+
+This layer is a separate, standalone piece on top of the QEMU guest above:
+
+1. **Install a USB/IP client.** On Windows,
+   [`usbip-win2`](https://github.com/vadimgrn/usbip-win2) provides a
+   signed virtual USB host controller driver and an `usbip.exe` CLI.
+2. **Run a USB/IP server for `2b73:0014`.** This needs a small USB/IP
+   protocol server implementing the descriptor tree and control/endpoint
+   behavior described in Part 3 - the exact descriptor bytes are
+   recoverable from your own decrypted AM3352 firmware image the same way
+   the device descriptor and strings already documented in this repository
+   were recovered. A server speaking the standard USB/IP `OP_REQ_DEVLIST`/
+   `OP_REQ_IMPORT`/URB framing over a TCP socket is enough; no kernel
+   module is needed on the Windows side beyond `usbip-win2`'s own driver.
+3. **Attach it:**
+   ```
+   usbip.exe list -r 127.0.0.1
+   usbip.exe attach -r 127.0.0.1 -b 1-1
+   usbip.exe port
+   ```
+   Windows Device Manager should then show a USB Composite Device with a
+   MIDI endpoint, an audio endpoint, and a HID child, all with no driver
+   problems.
+4. **Bridge the network/screen plane.** VirtualDJ (and, with its own
+   network identity faked, rekordbox) expects to reach the controller's
+   screen service over the CDC-ECM network link. Since the QEMU guest's
+   network is otherwise isolated, a small host-side relay process that
+   speaks QEMU's `-netdev socket` framing on one side and plain
+   loopback UDP/TCP on the other (answering the guest's discovery beacon,
+   then forwarding the resulting TCP connections both ways) bridges the
+   two. The guest side also needs its network interface actually named
+   `usb0` (the player's own code builds the interface name as `usb%d`, not
+   `eth%d`) - a kernel command-line option or an init-time rename
+   accomplishes this.
+5. **Start the DJ software normally** once the USB/IP device is attached
+   and the relay is running; for VirtualDJ this works without further
+   steps. For rekordbox, its screen manager only starts once it sees an
+   active network adapter named exactly `"DDJ-RZX"` - without a real
+   `2b73:000f` USB/IP device to produce that adapter, there is currently no
+   clean way to satisfy this check (this repository does not include or
+   endorse a technique for altering what a third-party application
+   observes about the host's network adapters at runtime, which is a
+   materially different and more invasive step than attaching a
+   standards-compliant virtual USB device).
+
+Everything through step 4 is a straightforward virtual-hardware setup. Step
+5's rekordbox caveat is the one piece of Part 3 that isn't yet a clean,
+repeatable recipe.

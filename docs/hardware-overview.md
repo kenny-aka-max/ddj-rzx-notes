@@ -157,6 +157,52 @@ The active bank is controlled by a single U-Boot environment variable,
 The `partition` layout from `fw_env.txt` confirms the offsets:
 `3M(boot),1M(bb1),1M(env),10M(kernel_a),10M(kernel_b),...`
 
+### Full MTD partition table and chip inventory
+
+The complete `mtdparts` line from `fw_env.txt`, with MTD numbers assigned
+in the order Linux reads them:
+
+| MTD | Name | Size | Offset |
+|---|---|---|---|
+| `mtd0` | `boot` | 3 MiB | `0x0000000` |
+| `mtd1` | `bb1` | 1 MiB | `0x0300000` |
+| `mtd2` | `env` | 1 MiB | `0x0400000` |
+| `mtd3` | `kernel_a` (Bank A) | 10 MiB | `0x0500000` |
+| `mtd4` | `kernel_b` (Bank B) | 10 MiB | `0x0F00000` |
+| `mtd5` | `rootfs` | 30 MiB | `0x1900000` |
+| `mtd6` | `data` | 10 MiB | `0x3700000` |
+| `mtd7` | `pdj` | 8 MiB | `0x4100000` |
+| `mtd8` | `bb2` | 5 MiB | `0x4900000` |
+| `mtd9` | `core` | 10 MiB | `0x4E00000` |
+| `mtd10` | `gui` | 40 MiB | `0x5800000` |
+| `mtd11` | `quickboot` | 122 MiB | `0x8000000` |
+| `mtd12` | `bb2` (second, name repeats verbatim in `fw_env.txt`) | 5 MiB | `0xFA00000` |
+| `mtd13` | `bbt` | 1 MiB | `0xFF00000` |
+
+That totals exactly 256 MiB, matching the real NAND chip size below.
+**Open discrepancy, not resolved here**: the updater binary's own string
+table maps `/dev/mtd9` to `gui.tar.gz` ("GuiRaw") rather than to `core`,
+which doesn't match this table's `mtd9=core`/`mtd10=gui` naming. Both
+readings are recorded as-is; nothing here should be treated as the final
+word on that mapping without a live `/proc/mtd` check on real hardware.
+
+Chip-level sizes, cross-checked against the official service manual's own
+part numbers:
+
+| Component | Part | Capacity |
+|---|---|---|
+| i.MX6 NAND (per screen board) | MX30LF2G18AC-TI / S34ML02G200TFI00 | 2 Gbit = 256 MiB |
+| i.MX6 DDR3 (per screen board) | Winbond W631GG6KB-12-K, DDR3-1600 | 1 Gbit = 128 MiB |
+| AM3352 DDR3 | IC1802, on EMIF | 1 Gbit = 128 MiB |
+| AM3352 boot/program flash | MX29LV640ETTI-70G (NOR, not NAND), on GPMC | 64 Mbit = 8 MiB |
+| AM3352 internal OCMC SRAM | on-chip | 64 KiB at `0x40300000` |
+| Each DSP's external SDRAM | IC2801 | 256 Mbit = 32 MiB |
+| Each M16C panel MCU's ROM image | `sub.bin` (left) / `eup.bin` (right) | 128 KiB each |
+
+Note that the three screens each carry their own i.MX6 + NAND + DDR3 (one
+"LCD board" per screen) - these sizes are per-board, not a single shared
+pool.
+
 **To check** (on a live unit with serial/U-Boot access):
 ```
 printenv kernel_bank
