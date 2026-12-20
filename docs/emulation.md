@@ -132,11 +132,19 @@ same on-unit settings menu real hardware reaches by holding **[WAKE UP
 for what's in it) - it renders empty in the sweep only because the sweep
 never sent it the structured 208-byte menu record the AM3352 pushes over
 the same SPI bridge; feeding that record through the stand-in makes the
-real 14-row settings table render correctly, labels and all. `MODE_SERVICE`
-and `MODE_DEMO` still render blank in this setup, and it isn't established
-whether that's because they need resources/data this testing never
-supplied, or because they are genuinely blank until further input - left
-as an open question rather than a claimed answer.
+real 14-row settings table render correctly, labels and all. `MODE_DEMO` -
+the unit's built-in marketing demo loop - also renders correctly: a
+feature-description slide on the left screen, a live-looking 4-deck
+overview with a sampler pad section in the center, another deck/sampler
+view on the right, firmware-driven and unmodified, no DJ software
+involved:
+
+![The unit's own built-in MODE_DEMO marketing demo loop, running across all three screens](images/mode-demo-three-screens.png)
+
+`MODE_SERVICE` still renders blank, and it isn't established whether
+that's because it needs resources/data this testing never supplied, or
+because it is genuinely blank until further input - left as an open
+question rather than a claimed answer.
 
 ## Part 3: getting real DJ software to recognize the emulated unit
 
@@ -311,8 +319,7 @@ issues:
   Approach B's six-screen stream isn't stable long-term (~100 seconds
   before stopping) and carries a driver-stability caution of its own.
   Neither gets rekordbox's MIDI control surface working.
-- `MODE_SERVICE` and `MODE_DEMO` (Part 2) still render blank in this setup
-  and it isn't established why.
+- `MODE_SERVICE` (Part 2) still renders blank and it isn't established why.
 
 None of this is a dead end - each is a scoped, understood next step, not a
 wall. The fact that both of the two most popular third-party DJ

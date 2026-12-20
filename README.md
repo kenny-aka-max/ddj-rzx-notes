@@ -80,6 +80,14 @@ unmodified rekordbox 6.
 <img src="docs/images/rekordbox6-tracks-playing.png" alt="Two tracks loaded and playing, live waveforms" width="32%">
 </p>
 
+The unit's own `MODE_DEMO` - the built-in marketing demo loop, unrelated to
+any DJ software - runs correctly too, firmware-driven only (see
+[`docs/emulation.md`](docs/emulation.md#part-2-the-spi-bridge-protocol-imx6-am3352)):
+
+<p>
+<img src="docs/images/mode-demo-three-screens.png" alt="The unit's own built-in MODE_DEMO marketing demo loop, running across all three screens" width="100%">
+</p>
+
 ## What's *not* in here (on purpose)
 
 - No copy of, or excerpt from, any Pioneer/AlphaTheta firmware image,
