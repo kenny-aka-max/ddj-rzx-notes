@@ -54,6 +54,32 @@ shared-mode mixing - only a single writer has been tested so far.
 
 The official Setting Utility exposes both driver-side settings (Sampling Rate, ASIO Buffer Size) and controller-side settings (**Internal / External Mixer Mode**, **Mixer MIDI Channel**, and **Control Tone / USB** channel input routing).
 
+## Why real audio never crosses the internal i.MX6-AM3352 link
+
+The unit has an internal SPI link between its two main processors (the
+i.MX6, which drives the three screens, and the AM3352, which runs the
+control-surface/RTOS side) - documented in
+[`firmware-decryption.md`](firmware-decryption.md) as the bridge the
+official updater uses to flash the AM3352/DSP/panel-MCU side, and in
+[`midi-mapping.md`](midi-mapping.md) as also carrying the Utility-menu
+text record. It is **not** an audio path, and can't be one: the link runs
+at roughly 1.5 Mbit/s raw, while even the smallest plausible stereo PCM
+format for this device would need over 90% of that just for one channel
+pair, and the device's actual USB audio format (ten channels, 24-bit,
+described below) needs 7-15x the link's entire raw capacity depending on
+sample rate. The numbers rule it out before anything else does.
+
+Real audio instead goes straight from USB into the AM3352 side, over a
+second, separate USB identity the controller presents alongside its
+MIDI/HID interface (see
+[`emulation.md`](emulation.md#the-two-separate-usb-identities) for the
+full device-identity breakdown): a vendor-class isochronous interface,
+10 channels of 24-bit PCM, handled entirely on the AM3352 without the
+i.MX6 (or anything it drives) ever being involved. The i.MX6 side has no
+audio codec, no ALSA/sound kernel modules, and no audio strings anywhere
+in its own software at all - consistent with the rest of this document's
+conclusion that it's a display/network processor only.
+
 ## Why the DDJ-RZX can't decode audio standalone - confirmed from a sibling product
 
 Earlier sections of this project's private notes closed the question of

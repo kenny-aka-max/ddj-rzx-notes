@@ -309,10 +309,22 @@ issues:
   firmware, not produced by real RTOS or panel-MCU code running anywhere.
   Building an actual QEMU machine model for that SoC family would be a much
   larger undertaking.
-- **Real audio is not implemented.** The vendor's isochronous audio
-  interface answers with silence; the actual vendor audio streaming
-  protocol (format, synchronization, `DDJ-RZXAudio.sys`'s own expectations)
-  has not been reverse-engineered or implemented.
+- **Real audio is not implemented, though its wire format is now known.**
+  The vendor isochronous interface (`2b73:0014`, interface 0 alternate
+  setting 1: two asynchronous isochronous endpoints, `0x01` OUT / `0x82`
+  IN) carries 10 channels of 24-bit PCM, packed little-endian, 30 bytes
+  per sample-frame, at 44.1/48/96 kHz - confirmed from the firmware's own
+  USB descriptor tables plus the real, signed Pioneer driver
+  (`DDJ-RZXAudio64.sys`, a PortCls/KS miniport, not a standard USB Audio
+  Class driver) bound to a real unit. Sample-rate selection is a
+  **class-endpoint** control request (`bmRequestType 0x22`, endpoint 2),
+  not the standard-endpoint form the current USB/IP server implements -
+  confirmed directly by attaching the real driver to the emulated device,
+  which retries that exact request five times and gets STALLed every
+  time, since `tools/ddjrzx_usbip_device.py`'s sample-rate handler only
+  matches standard-endpoint requests. A future implementation needs to
+  accept the class-endpoint form too, and actually move PCM data on both
+  endpoints instead of discarding/zero-filling them.
 - **rekordbox 6 isn't a finished, clean recipe either way** - both
   approaches above are experimental and manual-only, not run by
   `boot_ddjrzx.sh`. Approach A crashes rekordbox on the side screens;

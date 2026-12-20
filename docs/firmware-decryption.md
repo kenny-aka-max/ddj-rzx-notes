@@ -81,6 +81,16 @@ None of this is specific to this project; it is simply restating what
 `xdj-rx-tools` already documents in public, GPL-licensed source, now
 confirmed to apply unchanged to the DDJ-RZX's own container.
 
+This also isn't limited to two products: the same algorithm, applied with
+a key obtained the same way (from that *other* product's own published
+GPL compliance release, never the DDJ-RZX's or XDJ-RX's), has now been
+independently confirmed to cleanly decrypt a current **XDJ-XZ** firmware
+update too - footer model string and integrity check both correct, output
+a valid ISO 9660 image. Three for three suggests this is a shared, whole-
+product-line convention rather than something specific to any one device,
+which is worth knowing if you're working on a different sibling product
+and wondering whether any of this applies to you.
+
 ## What's inside (high-level summary)
 
 Once decrypted, the `DDJRZX.UPD` payload is a standard mountable **ISO 9660** image containing the embedded Linux system for the **i.MX6** (display/network) side:

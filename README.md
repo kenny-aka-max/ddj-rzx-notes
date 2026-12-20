@@ -110,6 +110,7 @@ confidence.
 ## Tools & Data
 
 - [`tools/ddj_rzx_rgb_midi.py`](tools/ddj_rzx_rgb_midi.py) — Standalone PC test utility that performs the SysEx handshake/keepalive (derived from wire-protocol analysis of USB/MIDI traffic for interoperability, not from firmware binaries), sends solid Red/Green/Blue 800×480 `DrawVideo` frames to the three screens, and renders pressed MIDI button/control addresses on the middle screen (pass `--no-handshake` to ride alongside Rekordbox/VirtualDJ).
+- [`tools/ddj_rzx_update_decrypt.py`](tools/ddj_rzx_update_decrypt.py) — Decrypts your own, lawfully-downloaded `DDJRZX.UPD` (or sibling-product) update container into its plain ISO 9660 image, implementing exactly the algorithm [`docs/firmware-decryption.md`](docs/firmware-decryption.md) documents. Takes your firmware file and your own key file as command-line paths - this repository does not ship, embed, or derive either; put them anywhere on disk (a scratch folder outside this repo is good practice) and pass their paths with `--firmware`/`--key`.
 - [`docs/panel-link-protocol.md`](docs/panel-link-protocol.md) — AM3352 ↔ M16C/64A panel-MCU clocked-serial protocol (147 switches, 42 analog channels, 4 relative-motion channels, LED bitmaps).
 - [`data/keymatrix_left.tsv`](data/keymatrix_left.tsv) & [`data/keymatrix_right.tsv`](data/keymatrix_right.tsv) — Panel-MCU key-matrix scan tables (frame offset/bit, column, sense port/pin, and ARM global address).
 - [`data/task_table_le.csv`](data/task_table_le.csv) — RTOS task table extracted from the AM3352 firmware.
