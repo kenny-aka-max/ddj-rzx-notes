@@ -91,6 +91,18 @@ found no matching shell-prompt strings (`"CDJ"`, `"Welcome"`, etc.)
 anywhere in the AM3352-side binary either. **No equivalent shell was
 found on this product.**
 
+Following up statically: the HID report descriptor itself decodes to two
+16-byte vendor-page reports (usages 3/4 for Input, 5/6 for Output, both
+plain signed-byte arrays) - no report IDs, no text-framing fields, just
+raw bytes. The USB transfer-handling code behind that endpoint was fully
+traced end to end and found to be entirely generic, direction/transfer-
+type bookkeeping shared by every endpoint on the device - nothing
+endpoint-specific, no command parser, no ASCII comparison anywhere in
+it. That closes the one remaining gap in this analysis (a block of
+transfer-queue functions that earlier passes couldn't fully account
+for) with the same answer as the rest of it: a structured binary report
+channel, not a shell.
+
 ## Why this is worth knowing
 
 If you're trying to understand what level of access is even
