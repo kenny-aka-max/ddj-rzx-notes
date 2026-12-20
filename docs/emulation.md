@@ -231,54 +231,67 @@ unit exactly as it would a physical one**:
   the corresponding controller LED back over the same MIDI link - proving
   the control-surface path is genuinely two-way, not just handshake-deep.
 
-### rekordbox 6: screens genuinely work now, MIDI control does not (yet)
+### rekordbox 6: experimental, manual-only, two partial approaches
+
+**VirtualDJ is the fully-supported, tested path** - `emulation-tool/boot_ddjrzx.sh`
+handles it completely automatically (build, boot, network relay, USB/IP
+device, all in one command). rekordbox 6 is harder, remains experimental,
+and is **not** run automatically by the launcher; two separate approaches
+were tried, each getting partway there with its own real, unresolved
+issues. Pick one manually if you want to experiment with rekordbox
+specifically - neither is a finished, clean recipe yet.
 
 rekordbox 6 only starts its DDJ-RZX network/screen manager (`DdjManager`)
 once it has found an active Windows network adapter whose description is
 **exactly** `"DDJ-RZX"` - i.e. it's gated on the real unit's `2b73:000f`
-CDC-ECM/Belcarra-USBLAN network identity being present. An earlier version
-of this document only had that identity faked for testing, inside
-rekordbox's own process - a technique this repository has never included or
-endorsed, and which turned out to be structurally incomplete besides (it
-got the center screen rendering, but crashed once rekordbox reached the
-side screens, because a per-model screen-descriptor table that only
-rekordbox's own real enumeration populates was simply never built).
+CDC-ECM/Belcarra-USBLAN network identity being present.
 
-That whole approach is now superseded: [`tools/ddjrzx_usbip_netdev.py`](../emulation-tool/tools/ddjrzx_usbip_netdev.py)
-is a **second, real USB/IP device** implementing the actual `2b73:000f`
-identity - a genuine CDC-ECM gadget (Pioneer DJ Corporation /
-"DDJ-RZX USBLAN", the correct MAC prefix, class 02/06/00), complete with its
-own small DHCP server leasing `192.168.110.254/24` and an L2 bridge into the
-QEMU guest's network. Attached through `usbip-win2` as a second port
-alongside the existing `2b73:0014` device, **Windows creates a genuine,
-driver-backed network adapter named exactly "DDJ-RZX"** - nothing is faked
-inside rekordbox's own process anymore; it just sees a real adapter, the
-same way it would with the physical unit plugged in.
+**Approach A - [`tools/rb6_frida_attach.py`](../emulation-tool/tools/rb6_frida_attach.py)
+(run by hand, or via the included `.bat`):** injects a fake adapter answer
+into rekordbox's own process via Frida and directly calls its internal
+`DdjManager::start`, bypassing the real enumeration entirely. Gets the
+center screen rendering real `DrawVideo`/`DrawImageAt` content from an
+unmodified rekordbox - but **crashes rekordbox if it reaches the side
+screens** (root-caused: a null field on an internal singleton that only
+rekordbox's real enumeration would normally populate, since this approach
+bypasses it). USB-MIDI control does not come up this way either. See the
+script's own docstring for the full known-issues list; it targets
+rekordbox 6.8.8's exact code addresses and will need updating for a
+different build.
 
-With that adapter present, rekordbox 6.8.8 enumerates the `2b73:0014`
-device on its own, and - once that device is detached/reattached once over
-USB/IP (a real PnP replug, which triggers rekordbox's own audio/device
-restart handler) - runs its own, completely unmodified `DdjManager::stop` /
-`DdjManager::start`, performs the real UDP PDJ-Netsearch discovery, and
-opens all six TCP screen channels (`45123`-`45128`) to the guest, exactly
-as the real unit would. Confirmed live: a ~100-second streaming session
-with ~155,000 frames crossing the emulated network link from rekordbox to
-the guest and ~17,000 back, zero dropped frames, with real
-`DrawVideo`/`DrawImageAt` content rendering on all three emulated screens
-(see the screenshots below).
-
-USB-MIDI control still does not come up. Root-caused (not yet fixed):
-rekordbox's `DeviceMidi::openDevice` calls into its own internal
-`USBDeviceValidation` object, which scans the live USB host controllers
-through the legacy `\\.\HCD0`-`\\.\HCD9` device-node interface and only
-accepts the device if that scan's own validation flag gets set; against the
-USB/IP-attached `2b73:0014` device it comes back unset, so the version read
-is `0xFFFFFFFF` and rekordbox aborts before ever touching MIDI I/O. Whether
-this is because `usbip-win2`'s virtual host controller doesn't expose
-`\\.\HCDx` the way a real one does, or because the scan rejects something
-about the emulated device's descriptors, isn't established yet. The
-six-screen stream also isn't yet stable long-term (it has been observed to
-stop after roughly 95 seconds, cause not yet confirmed).
+**Approach B - [`tools/ddjrzx_usbip_netdev.py`](../emulation-tool/tools/ddjrzx_usbip_netdev.py),
+a second, real USB/IP device** implementing the actual `2b73:000f` identity
+(a genuine CDC-ECM gadget, its own small DHCP server, an L2 bridge into the
+QEMU guest's network) so **Windows creates a genuine, driver-backed network
+adapter named exactly "DDJ-RZX"** - nothing faked inside rekordbox's own
+process. With that adapter present and attached as a second USB/IP port
+alongside the existing `2b73:0014` device, rekordbox enumerates on its own,
+and - once that device is detached/reattached once over USB/IP (a real PnP
+replug) - runs its own, completely unmodified `DdjManager::stop`/`::start`,
+performs the real UDP PDJ-Netsearch discovery, and opens all six TCP screen
+channels (`45123`-`45128`) to the guest. Confirmed live: a ~100-second
+streaming session with ~155,000 frames crossing the link and ~17,000 back,
+zero dropped frames, real screen content rendering (see the screenshots
+below) - genuinely further along than Approach A in one sense (real
+enumeration, no process-internal faking), but with its own serious open
+issues:
+- USB-MIDI still doesn't come up: root-caused to rekordbox's internal
+  `USBDeviceValidation` scanning the legacy `\\.\HCD0`-`\\.\HCD9`
+  host-controller interface, which `usbip-win2`'s virtual USB controller
+  (a modern UDE-based driver) never registers at all - confirmed by
+  directly probing for it with and without the device attached. This isn't
+  fixable by changing our device's descriptors; it would need a different
+  USB/IP driver with an older-style virtual host-controller model.
+- The six-screen stream isn't stable long-term (observed to stop after
+  roughly 95 seconds).
+- **Repeatedly detaching/reattaching the `2b73:0014` USB/IP device in quick
+  succession has triggered a real Windows bugcheck** (`DRIVER_IRQL_NOT_LESS_OR_EQUAL`),
+  attributed by Windows' own crash report to Pioneer's real
+  `DDJ-RZXAudio64.sys` audio driver, which binds to the emulated device
+  automatically since it reports the real unit's VID/PID. A single attach
+  for normal use has not shown this; only rapid, repeated cycling did. If
+  you try this approach, avoid cycling the device's attach/detach state
+  repeatedly in a short span.
 
 ## What this still does not do
 
@@ -292,13 +305,12 @@ stop after roughly 95 seconds, cause not yet confirmed).
   interface answers with silence; the actual vendor audio streaming
   protocol (format, synchronization, `DDJ-RZXAudio.sys`'s own expectations)
   has not been reverse-engineered or implemented.
-- **rekordbox's MIDI control surface doesn't come up**, root-caused to a
-  USB host-controller validation scan that doesn't accept the USB/IP device
-  yet (see above) - not yet fixed.
-- **The six-screen stream to rekordbox isn't yet stable long-term** - it
-  has run for ~100 seconds before stopping in testing; the cause (an lcdapp
-  receiver timeout, a rekordbox-side retry, or something else) isn't
-  confirmed yet.
+- **rekordbox 6 isn't a finished, clean recipe either way** - both
+  approaches above are experimental and manual-only, not run by
+  `boot_ddjrzx.sh`. Approach A crashes rekordbox on the side screens;
+  Approach B's six-screen stream isn't stable long-term (~100 seconds
+  before stopping) and carries a driver-stability caution of its own.
+  Neither gets rekordbox's MIDI control surface working.
 - `MODE_SERVICE` and `MODE_DEMO` (Part 2) still render blank in this setup
   and it isn't established why.
 
@@ -408,21 +420,26 @@ This layer is a separate, standalone piece on top of the QEMU guest above:
    `usb0` (the player's own code builds the interface name as `usb%d`, not
    `eth%d`) - a kernel command-line option or an init-time rename
    accomplishes this.
-5. **For rekordbox specifically, attach a second USB/IP device for the real
-   `2b73:000f` network identity** - [`tools/ddjrzx_usbip_netdev.py`](../emulation-tool/tools/ddjrzx_usbip_netdev.py)
-   implements this CDC-ECM/Belcarra-USBLAN gadget (with its own DHCP server
-   and a bridge into the guest's network), so Windows creates a real
-   adapter named exactly `"DDJ-RZX"` and rekordbox's screen manager starts
-   through its own, completely unmodified enumeration path - no technique
-   for altering what rekordbox observes at runtime is needed or used.
-   Attach both USB/IP devices, then detach/reattach the `2b73:0014` one
-   once (a real PnP replug) to make rekordbox run its restart handler and
-   start `DdjManager`.
-6. **Start the DJ software normally** once both USB/IP devices are attached
-   and the relay is running; for VirtualDJ this works immediately.
+5. **Start the DJ software normally** once the USB/IP device is attached
+   and the relay is running. **For VirtualDJ this works immediately** -
+   the fully-supported path, nothing further needed. **rekordbox 6 needs
+   one more, manual, experimental step** - pick one:
+   - Run [`tools/rb6_frida_attach.py`](../emulation-tool/tools/rb6_frida_attach.py)
+     (or the included `.bat`) after rekordbox is open. Simplest, but
+     crashes rekordbox if it reaches the side screens (see its own
+     docstring for the full known-issues list).
+   - Or attach a **second** USB/IP device for the real `2b73:000f` network
+     identity with [`tools/ddjrzx_usbip_netdev.py`](../emulation-tool/tools/ddjrzx_usbip_netdev.py)
+     (a genuine CDC-ECM/Belcarra-USBLAN gadget, its own DHCP server, a
+     bridge into the guest's network) so Windows creates a real adapter
+     named exactly `"DDJ-RZX"` and rekordbox's screen manager starts
+     through its own, completely unmodified enumeration path - then
+     detach/reattach the `2b73:0014` device **once** (a real PnP replug;
+     do not cycle this repeatedly - see the driver-stability caution
+     above) to make rekordbox run its restart handler and start
+     `DdjManager`.
 
-Everything above is a straightforward virtual-hardware setup - rekordbox's
-screens now work the same, clean way VirtualDJ's do, through its own real
-enumeration path. What's still open for rekordbox is listed under "What
-this still does not do" above (USB-MIDI, and the six-screen stream's
+Neither rekordbox approach is a finished, clean recipe - see "rekordbox 6:
+experimental, manual-only, two partial approaches" above for what each one
+gets you and its own open issues (USB-MIDI, and the six-screen stream's
 long-term stability).
