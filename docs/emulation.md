@@ -141,10 +141,15 @@ involved:
 
 ![The unit's own built-in MODE_DEMO marketing demo loop, running across all three screens](images/mode-demo-three-screens.png)
 
-`MODE_SERVICE` still renders blank, and it isn't established whether
-that's because it needs resources/data this testing never supplied, or
-because it is genuinely blank until further input - left as an open
-question rather than a claimed answer.
+`MODE_SERVICE` still renders blank - but this is now understood rather
+than just observed: the player's own screen-content function that would
+push imagery for the other states has explicit cases for three of the
+five numeric states and an unconditional "do nothing" fallthrough for
+everything else, state 1 (`MODE_SERVICE`) included. It isn't a missing
+asset or a timing gate this testing failed to trigger - that particular
+function simply has no code path for this state at all. Whether some
+*other*, not-yet-located function handles it under a different trigger
+(a dedicated service-mode entry sequence, say) is still open.
 
 ## Part 3: getting real DJ software to recognize the emulated unit
 
@@ -331,7 +336,10 @@ issues:
   Approach B's six-screen stream isn't stable long-term (~100 seconds
   before stopping) and carries a driver-stability caution of its own.
   Neither gets rekordbox's MIDI control surface working.
-- `MODE_SERVICE` (Part 2) still renders blank and it isn't established why.
+- `MODE_SERVICE` (Part 2) still renders blank - now root-caused to one
+  specific draw function never having a code path for this state, though
+  whether another function handles it under a different trigger is still
+  open.
 
 None of this is a dead end - each is a scoped, understood next step, not a
 wall. The fact that both of the two most popular third-party DJ
