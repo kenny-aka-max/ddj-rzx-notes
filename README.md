@@ -64,7 +64,20 @@ XDJ-RX.
 | [`docs/shell-access.md`](docs/shell-access.md) | The Linux side's serial-console login path - what's there and what it would take to use it, without providing any credential |
 | [`docs/firmware-decryption.md`](docs/firmware-decryption.md) | The update-file container format, and where the decryption key would need to come from (not provided here) |
 | [`docs/config-utility-protocol.md`](docs/config-utility-protocol.md) | Pioneer's own DDJ-RZX Setting Utility's wire protocol - plain USB vendor control transfers, not HID, with a live-captured "set value" command |
-| [`docs/emulation.md`](docs/emulation.md) | Running the real, unmodified i.MX6/Linux player binary under QEMU, plus a USB/IP virtual device that gets real VirtualDJ (and partially rekordbox 6) to recognize and drive it - screens, MIDI handshake and LED feedback all working - with reproduction steps |
+| [`docs/emulation.md`](docs/emulation.md) | Running the real, unmodified i.MX6/Linux player binary under QEMU, plus USB/IP virtual devices that get real VirtualDJ and rekordbox 6 to recognize and drive it - screens working on both, MIDI handshake and LED feedback working on VirtualDJ - with reproduction steps and a one-command launcher ([`emulation-tool/`](emulation-tool/)) |
+
+### Screenshots: real rekordbox 6 driving the emulated unit's screens
+
+No modification to rekordbox or the firmware - this is the unmodified
+player binary (`lcdapp`) running under QEMU, being driven by an
+unmodified rekordbox 6 through the emulation described in
+[`docs/emulation.md`](docs/emulation.md#rekordbox-6-screens-genuinely-work-now-midi-control-does-not-yet).
+
+<p>
+<img src="docs/images/rekordbox6-usb-detected.png" alt="rekordbox 6 detecting the emulated DDJ-RZX" width="32%">
+<img src="docs/images/rekordbox6-idle-decks.png" alt="Idle deck screens, no track loaded" width="32%">
+<img src="docs/images/rekordbox6-tracks-playing.png" alt="Two tracks loaded and playing, live waveforms" width="32%">
+</p>
 
 ## What's *not* in here (on purpose)
 

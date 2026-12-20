@@ -21,6 +21,16 @@ scanning, audio DSP, the physical M16C panel MCUs) is **not** run anywhere
 in this setup - see "What this does not do" below for exactly what's
 faked versus real.
 
+**A ready, one-command tool for this is included:** [`../emulation-tool/`](../emulation-tool/).
+On Windows with MSYS2 installed, `boot_ddjrzx.sh` (or either `.bat` launcher,
+which just invokes it) builds the framework, decrypts and installs your own
+firmware, boots QEMU with the correct three-screen layout, starts the
+network relay, and attaches the USB/IP device - all the steps described
+below, run in order, with the bugs found getting there already fixed (MSYS2
+shell/PATH quirks, a 32-bit-ARM build fix, a QEMU netdev reconnect bug, and
+more). The sections below explain what it does and why, and are what you'd
+follow to reproduce this on another platform or from scratch.
+
 ## Part 1: booting the real player binary in QEMU
 
 ### Why the vendor kernel can't boot on stock QEMU
@@ -221,29 +231,54 @@ unit exactly as it would a physical one**:
   the corresponding controller LED back over the same MIDI link - proving
   the control-surface path is genuinely two-way, not just handshake-deep.
 
-### rekordbox 6: screens work, MIDI control does not (yet)
+### rekordbox 6: screens genuinely work now, MIDI control does not (yet)
 
-rekordbox 6 is a harder case, for a specific, now-understood reason: it
-only starts its DDJ-RZX network/screen manager once it has found an active
-Windows network adapter whose description is **exactly** `"DDJ-RZX"` - i.e.
-it's gated on the `2b73:000f` CDC-ECM network identity being present, which
-the USB/IP server above does not export (only the `2b73:0014` media
-identity is implemented). Confirmed by tracing rekordbox's own
-network-adapter-enumeration logic and temporarily supplying a fake matching
-adapter for testing purposes: once that condition is met, rekordbox's
-screen manager behaves exactly like VirtualDJ's - it performs the same UDP
-discovery, opens TCP connections (six ports, not three - rekordbox opens
-screen sub-channels VirtualDJ doesn't use), and streams real
-`DrawVideo`/`DrawImageAt` frames that render live on the emulated screens
-(confirmed by screenshot).
+rekordbox 6 only starts its DDJ-RZX network/screen manager (`DdjManager`)
+once it has found an active Windows network adapter whose description is
+**exactly** `"DDJ-RZX"` - i.e. it's gated on the real unit's `2b73:000f`
+CDC-ECM/Belcarra-USBLAN network identity being present. An earlier version
+of this document only had that identity faked for testing, inside
+rekordbox's own process - a technique this repository has never included or
+endorsed, and which turned out to be structurally incomplete besides (it
+got the center screen rendering, but crashed once rekordbox reached the
+side screens, because a per-model screen-descriptor table that only
+rekordbox's own real enumeration populates was simply never built).
 
-USB-MIDI control did not come up in this testing, separately from the
-network/screen question - rekordbox's MIDI device-handshake path appears to
-depend on its own internal device-registration step that wasn't reached in
-this configuration, and remains unresolved. Implementing a second USB/IP
-device for the actual `2b73:000f` network identity (rather than faking an
-adapter for testing) is the natural next step, and would need reverse
-engineering that device's own USB protocol - not yet attempted.
+That whole approach is now superseded: [`tools/ddjrzx_usbip_netdev.py`](../emulation-tool/tools/ddjrzx_usbip_netdev.py)
+is a **second, real USB/IP device** implementing the actual `2b73:000f`
+identity - a genuine CDC-ECM gadget (Pioneer DJ Corporation /
+"DDJ-RZX USBLAN", the correct MAC prefix, class 02/06/00), complete with its
+own small DHCP server leasing `192.168.110.254/24` and an L2 bridge into the
+QEMU guest's network. Attached through `usbip-win2` as a second port
+alongside the existing `2b73:0014` device, **Windows creates a genuine,
+driver-backed network adapter named exactly "DDJ-RZX"** - nothing is faked
+inside rekordbox's own process anymore; it just sees a real adapter, the
+same way it would with the physical unit plugged in.
+
+With that adapter present, rekordbox 6.8.8 enumerates the `2b73:0014`
+device on its own, and - once that device is detached/reattached once over
+USB/IP (a real PnP replug, which triggers rekordbox's own audio/device
+restart handler) - runs its own, completely unmodified `DdjManager::stop` /
+`DdjManager::start`, performs the real UDP PDJ-Netsearch discovery, and
+opens all six TCP screen channels (`45123`-`45128`) to the guest, exactly
+as the real unit would. Confirmed live: a ~100-second streaming session
+with ~155,000 frames crossing the emulated network link from rekordbox to
+the guest and ~17,000 back, zero dropped frames, with real
+`DrawVideo`/`DrawImageAt` content rendering on all three emulated screens
+(see the screenshots below).
+
+USB-MIDI control still does not come up. Root-caused (not yet fixed):
+rekordbox's `DeviceMidi::openDevice` calls into its own internal
+`USBDeviceValidation` object, which scans the live USB host controllers
+through the legacy `\\.\HCD0`-`\\.\HCD9` device-node interface and only
+accepts the device if that scan's own validation flag gets set; against the
+USB/IP-attached `2b73:0014` device it comes back unset, so the version read
+is `0xFFFFFFFF` and rekordbox aborts before ever touching MIDI I/O. Whether
+this is because `usbip-win2`'s virtual host controller doesn't expose
+`\\.\HCDx` the way a real one does, or because the scan rejects something
+about the emulated device's descriptors, isn't established yet. The
+six-screen stream also isn't yet stable long-term (it has been observed to
+stop after roughly 95 seconds, cause not yet confirmed).
 
 ## What this still does not do
 
@@ -257,9 +292,13 @@ engineering that device's own USB protocol - not yet attempted.
   interface answers with silence; the actual vendor audio streaming
   protocol (format, synchronization, `DDJ-RZXAudio.sys`'s own expectations)
   has not been reverse-engineered or implemented.
-- **rekordbox's MIDI control surface doesn't come up**, and its real
-  `2b73:000f` network identity isn't emulated - only faked for testing
-  purposes, which isn't a stable setup to rely on.
+- **rekordbox's MIDI control surface doesn't come up**, root-caused to a
+  USB host-controller validation scan that doesn't accept the USB/IP device
+  yet (see above) - not yet fixed.
+- **The six-screen stream to rekordbox isn't yet stable long-term** - it
+  has run for ~100 seconds before stopping in testing; the cause (an lcdapp
+  receiver timeout, a rekordbox-side retry, or something else) isn't
+  confirmed yet.
 - `MODE_SERVICE` and `MODE_DEMO` (Part 2) still render blank in this setup
   and it isn't established why.
 
@@ -277,9 +316,14 @@ guide does not provide firmware, keys, or any extracted binary.
 
 1. **Toolchain.** A Linux-capable build environment (MSYS2/MinGW64 on
    Windows works) with a C compiler, `make`/`ninja`/`meson`, `clang`+`lld`
-   (cross-builds the guest kernel), and the [Zig](https://ziglang.org/)
-   compiler (builds the stand-in library against the older glibc ABI the
-   firmware's userland uses).
+   (cross-builds the guest kernel), `flex`/`bison` (QEMU's own build needs
+   these; easy to miss on a fresh MSYS2 install - confirmed by testing
+   against one), and the [Zig](https://ziglang.org/) compiler (builds the
+   stand-in library against the older glibc ABI the firmware's userland
+   uses). On MSYS2:
+   ```
+   pacman -S --needed mingw-w64-x86_64-{gcc,glib2,pkgconf,ninja,meson,SDL2,gtk3,python,pixman,zlib} bison flex make diffutils patch
+   ```
 2. **Get the framework.** Clone
    [`cdj-nxs2-qemu`](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu). It
    ships `build.sh`, `setup.sh`, and `start.sh` - read their own
@@ -364,17 +408,21 @@ This layer is a separate, standalone piece on top of the QEMU guest above:
    `usb0` (the player's own code builds the interface name as `usb%d`, not
    `eth%d`) - a kernel command-line option or an init-time rename
    accomplishes this.
-5. **Start the DJ software normally** once the USB/IP device is attached
-   and the relay is running; for VirtualDJ this works without further
-   steps. For rekordbox, its screen manager only starts once it sees an
-   active network adapter named exactly `"DDJ-RZX"` - without a real
-   `2b73:000f` USB/IP device to produce that adapter, there is currently no
-   clean way to satisfy this check (this repository does not include or
-   endorse a technique for altering what a third-party application
-   observes about the host's network adapters at runtime, which is a
-   materially different and more invasive step than attaching a
-   standards-compliant virtual USB device).
+5. **For rekordbox specifically, attach a second USB/IP device for the real
+   `2b73:000f` network identity** - [`tools/ddjrzx_usbip_netdev.py`](../emulation-tool/tools/ddjrzx_usbip_netdev.py)
+   implements this CDC-ECM/Belcarra-USBLAN gadget (with its own DHCP server
+   and a bridge into the guest's network), so Windows creates a real
+   adapter named exactly `"DDJ-RZX"` and rekordbox's screen manager starts
+   through its own, completely unmodified enumeration path - no technique
+   for altering what rekordbox observes at runtime is needed or used.
+   Attach both USB/IP devices, then detach/reattach the `2b73:0014` one
+   once (a real PnP replug) to make rekordbox run its restart handler and
+   start `DdjManager`.
+6. **Start the DJ software normally** once both USB/IP devices are attached
+   and the relay is running; for VirtualDJ this works immediately.
 
-Everything through step 4 is a straightforward virtual-hardware setup. Step
-5's rekordbox caveat is the one piece of Part 3 that isn't yet a clean,
-repeatable recipe.
+Everything above is a straightforward virtual-hardware setup - rekordbox's
+screens now work the same, clean way VirtualDJ's do, through its own real
+enumeration path. What's still open for rekordbox is listed under "What
+this still does not do" above (USB-MIDI, and the six-screen stream's
+long-term stability).
