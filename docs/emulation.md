@@ -112,10 +112,21 @@ edge-triggered UI handlers (a field has to *change* between polls to
 produce a visible reaction, not just hold a value).
 
 A field sweep found five distinct top-level screen states selected by
-particular response bits; two of them still have an undetermined meaning
-(both render as a blank/black screen in this testing, which may or may not
-match what the real unit shows in the same state) and are left as open
-questions rather than claimed answers.
+particular response bits. All five now have firmware-confirmed names, read
+straight out of the player's own state-name table: `MODE_NORMAL` (the
+four-deck overview), `MODE_SERVICE`, `MODE_UTILITY`, `MODE_DEMO`, and
+`MODE_SCR_SAVER`. One of those, `MODE_UTILITY`, was fully solved: it's the
+same on-unit settings menu real hardware reaches by holding **[WAKE UP
+(UTILITY)]** for a second (see
+[`midi-mapping.md`](midi-mapping.md#the-units-midi-mode-setting-and-why-third-party-mappings-need-general-mode)
+for what's in it) - it renders empty in the sweep only because the sweep
+never sent it the structured 208-byte menu record the AM3352 pushes over
+the same SPI bridge; feeding that record through the stand-in makes the
+real 14-row settings table render correctly, labels and all. `MODE_SERVICE`
+and `MODE_DEMO` still render blank in this setup, and it isn't established
+whether that's because they need resources/data this testing never
+supplied, or because they are genuinely blank until further input - left
+as an open question rather than a claimed answer.
 
 ## Part 3: getting real DJ software to recognize the emulated unit
 
@@ -249,8 +260,8 @@ engineering that device's own USB protocol - not yet attempted.
 - **rekordbox's MIDI control surface doesn't come up**, and its real
   `2b73:000f` network identity isn't emulated - only faked for testing
   purposes, which isn't a stable setup to rely on.
-- Two display states reached by the SPI-bridge field sweep (Part 2) still
-  have no confirmed real-world meaning.
+- `MODE_SERVICE` and `MODE_DEMO` (Part 2) still render blank in this setup
+  and it isn't established why.
 
 None of this is a dead end - each is a scoped, understood next step, not a
 wall. The fact that both of the two most popular third-party DJ

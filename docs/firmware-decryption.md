@@ -114,6 +114,18 @@ The official updater (`DDJUpdate.exe`) handles two separate update targets, matc
      anything - this is the concrete mechanism behind the "### UPDATE
      START ... ### / ### Waiting for Update Start Acknowledgement from
      AM3352... ###" messages the updater prints.
+   - That same 232-byte bridge is not update-only - in normal operation
+     it is how the AM3352 side pushes the **Utility settings menu**
+     (reached on real hardware by holding **[WAKE UP (UTILITY)]** for
+     over a second, per the service manual) to the i.MX6 side for
+     display on the center screen: a 208-byte structured record at
+     response bytes `0x14`-`0xe3` (right before the frame's own CRC),
+     sent as a three-part sequence (record-kind byte `0x13`, then
+     `0x23`, then `0x33`) that fills a double-buffered, 14-row table
+     (each row: a row number, two display-flag bits, a 25-byte label,
+     and a 14-byte value string) before the i.MX6 side swaps it onto
+     the visible screen. This is a genuine runtime protocol detail, not
+     an update-mode-only mechanism - the same link carries both.
 
 ## Why document this at all
 

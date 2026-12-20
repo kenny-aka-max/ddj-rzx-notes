@@ -104,6 +104,54 @@ See [`audio-routing.md`](audio-routing.md) for how the unit's
 External Mixer Mode routes USB audio channels, and how it exposes
 itself to Windows.
 
+## The unit's "MIDI MODE" setting, and why third-party mappings need "General Mode"
+
+The DDJ-RZX has a firmware-side **MIDI MODE** setting with two values,
+**AUTO** and **GENERAL** (factory default: AUTO), found in the unit's own
+Utility menu. On real hardware: power the unit on, then press and hold the
+**[WAKE UP (UTILITY)]** button for more than one second - the Utility
+screen appears on the **center** display (not a deck touchscreen), per the
+official service manual (RRV4653 §8.3).
+
+This setting changes which internal handler decodes host→controller
+**channel-12, Note-On/CC (status `0x9B`/`0xBB`)** messages - the messages
+that drive illumination and the jog-ring/wheel LED ring:
+
+- **GENERAL**: always uses the unit's generic MIDI illumination handler -
+  the one that understands the plain CC `0x18`-`0x1B` jog-ring range used
+  by this project's and the community's mappings.
+- **AUTO**: uses a different, broader Pioneer/rekordbox-specific handler
+  **only once a host has completed the SysEx authentication handshake**
+  described in [`security-handshake.md`](security-handshake.md) (i.e. only
+  for rekordbox or VirtualDJ, which both perform that handshake). Without
+  a completed handshake, AUTO silently falls back to the exact same
+  generic handler GENERAL always uses.
+
+**Practical effect**: third-party/community MIDI software (Mixxx, this
+project's own test tooling, anything that doesn't implement the Pioneer
+SysEx handshake) gets the generic illumination handler either way - but
+only *reliably* and *explicitly* under **GENERAL**. This is the concrete,
+firmware-level reason the existing community Mixxx mapping's own
+documentation says "MIDI General Mode required": under AUTO, a future
+firmware update or edge case in the handshake session-state check could in
+principle shift behavior for unauthenticated hosts, where GENERAL removes
+that variable entirely by never consulting the handshake state at all.
+
+### Utility menu items (from the official service manual and firmware strings)
+
+The AM3352 firmware's own utility menu string table lists: **MIDI MODE**,
+**CROSS FADER CUT LAG**, **MASTER ATT.**, **BOOTH ATT.**, **PEAK LIMITER**,
+**MASTER OUT**, **BOOTH OUT**, **MIC LOW CUT**, **TALK OVER**, **JOG
+BRIGHTNESS**, **LCD BRIGHTNESS**, **DEMO / SCREEN SAVER**, **AUTO
+STANDBY**, **TOUCH DISPLAY CALIBRATION**, and **VERSION No.** - matching
+the official service manual's own user-settings list one-for-one. The
+on-screen menu itself is rendered by the i.MX6 side, but populated by a
+structured record the AM3352 pushes over the internal SPI bridge described
+in [`panel-link-protocol.md`](panel-link-protocol.md); the two underlying
+chips' roles for this one settings screen split the same way they do for
+everything else in this project - AM3352 owns the data, i.MX6 owns the
+pixels.
+
 ## Reported by community mapping, not yet independently re-confirmed here
 
 The following come from existing third-party control mappings for
