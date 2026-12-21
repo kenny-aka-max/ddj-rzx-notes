@@ -15,6 +15,8 @@ a Windows USB/IP driver.
 """
 import argparse
 import atexit
+import ctypes
+import heapq
 import json
 import math
 import os
@@ -232,6 +234,7 @@ class StereoWavWriter:
         self.rate = int(rate)
         self.data_bytes = 0
         self.frames = 0
+        self.header_bytes = 0
         parent = os.path.dirname(os.path.abspath(path))
         if parent:
             os.makedirs(parent, exist_ok=True)
@@ -246,11 +249,17 @@ class StereoWavWriter:
                                            byte_rate, block_align, 24) +
                 b"data" + struct.pack("<I", self.data_bytes))
 
-    def _patch_header(self):
+    def _patch_header(self, flush=True):
         self.f.seek(0)
         self.f.write(self._header())
-        self.f.flush()
+        if flush:
+            self.f.flush()
         self.f.seek(44 + self.data_bytes)
+        self.header_bytes = self.data_bytes
+
+    def flush(self):
+        if self.data_bytes != self.header_bytes:
+            self._patch_header()
 
     def write_frames(self, frames):
         buf = bytearray()
@@ -264,11 +273,15 @@ class StereoWavWriter:
             self.f.write(buf)
             self.data_bytes += len(buf)
             self.frames += len(frames)
-            self._patch_header()
+            # Avoid two seek/flush syscalls per ISO packet: only refresh the
+            # RIFF/data header every ~4096 frames (~85 ms at 48 kHz) or when
+            # stats/close explicitly flushes it.
+            if self.data_bytes - self.header_bytes >= 4096 * 6:
+                self._patch_header()
 
     def close(self):
         try:
-            self._patch_header()
+            self.flush()
             self.f.close()
         except OSError:
             pass
@@ -347,6 +360,9 @@ class AudioStream:
         return data
 
     def stats(self):
+        if self.wav is not None:
+            self.wav.flush()
+            self.wav_bytes = self.wav.data_bytes
         return {
             "rate": self.rate,
             "out_packets": self.out_packet_count,
@@ -596,8 +612,13 @@ class DdjRzxDevice:
         self.rates = {1: 44100, 2: 44100}
         self.audio = AudioStream(self, tone_hz=tone_hz, out_path=audio_out_path)
         self.realtime = realtime
-        self._iso_next = {0: 0.0, 1: 0.0}
+        self._iso_next = {}
         self._iso_last = {0: 0.0, 1: 0.0}
+        # Throttle empty MIDI bulk-IN (0x83) / HID interrupt-IN (0x86) polls
+        # to realistic sub-ms/1 ms intervals in realtime mode instead of
+        # answering them instantly (which makes the host resubmit at ~100k/s).
+        self._poll_next = {}
+        self.poll_interval = {0x03: 0.0005, 0x06: 0.0005}
         # 7-byte per-device configuration record (finding 116). Initial
         # values are not proven; zero is a neutral placeholder.
         self.config_record = bytearray(7)
@@ -605,6 +626,8 @@ class DdjRzxDevice:
         self.hid_in_queue = []
         self.midi = MidiHandshake(self)
         self.in_counts = {}
+        self.profile = {}
+        self.sent_profile = {}
         self.lock = threading.Lock()
 
     def _ok(self, data=b""):
@@ -772,30 +795,50 @@ class DdjRzxDevice:
         self.log("vendor set idx=%04x val=%04x record=%s" % (
             index, value, self.config_record.hex()))
 
-    def pace_iso(self, direction, packets):
-        """Pace ISO completions to high-speed 125 us/microframe slots.
+    def _next_deadline(self, table, key, now, duration, max_backlog=0.05):
+        nxt = table.get(key)
+        if nxt is None or nxt < now - max_backlog:
+            due = now
+        else:
+            due = nxt
+        table[key] = due + duration
+        return due
 
-        Without pacing the real driver resubmits capture URBs as fast as
-        USB/IP answers them (~170k packets/s observed with the placeholder),
-        which is neither rate-correct nor sustainable for PCM generation.
-        Separate IN/OUT clocks let both streams be active concurrently.
+    def iso_due(self, direction, packets, now=None):
+        """Return the wall-clock due time for an ISO completion (no sleep).
+
+        Drift-free absolute deadline schedule: each direction gets 125 us per
+        packet (16 packets = 2 ms per URB -> 8000 packets/s), and late wakeups
+        do not reset the deadline to 'now' (the sender catches up with a short
+        burst instead of permanently losing throughput).  After >50 ms idle the
+        schedule resyncs to now to avoid a large catch-up burst.
         """
         if not packets:
-            return
-        now = time.monotonic()
-        # IN and OUT can both occupy the same high-speed microframe; when
-        # both directions are active (within 50 ms), charge half a slot per
-        # packet per direction so the single USB/IP session thread sustains
-        # ~8000 IN + ~8000 OUT packets/s instead of serializing both clocks.
-        other = self._iso_last.get(1 - direction, 0.0)
-        both_active = (now - other) < 0.05
-        self._iso_last[direction] = now
-        slot = HIGH_SPEED_MICROFRAME_S * (0.5 if both_active else 1.0)
-        nxt = self._iso_next.get(direction, 0.0)
-        due = nxt if nxt > now else now
-        self._iso_next[direction] = due + packets * slot
-        if due > now:
-            time.sleep(due - now)
+            return time.monotonic() if now is None else now
+        if now is None:
+            now = time.monotonic()
+        return self._next_deadline(self._iso_next, direction, now,
+                                   packets * HIGH_SPEED_MICROFRAME_S)
+
+    def has_pending_in(self, epnum):
+        with self.lock:
+            if epnum == 0x03:
+                return bool(self.midi_in_queue)
+            if epnum == 0x06:
+                return bool(self.hid_in_queue)
+        return True
+
+    def poll_due(self, epnum, now=None):
+        """Due time for MIDI/HID IN, throttling only empty polls."""
+        if now is None:
+            now = time.monotonic()
+        if not self.realtime or epnum not in self.poll_interval:
+            return now
+        if self.has_pending_in(epnum):
+            return now
+        interval = self.poll_interval.get(epnum, 0.001)
+        return self._next_deadline(self._poll_next, epnum, now, interval,
+                                   max_backlog=0.02)
 
     def endpoint_out(self, ep, payload):
         epnum = ep & 0x7f
@@ -844,14 +887,17 @@ class DdjRzxDevice:
                 self.log("IN ep83 poll #%d len=%d (empty)" % (n, length))
             return out
         if epnum == 0x06:        # interrupt IN 0x86 (HID)
+            out = b""
             with self.lock:
                 if self.hid_in_queue:
-                    return self.hid_in_queue.pop(0)[:length]
+                    out = self.hid_in_queue.pop(0)[:length]
                 n = self.in_counts.get(0x06, 0) + 1
                 self.in_counts[0x06] = n
-            if n <= 3 or n % 5000 == 0:
+            if out:
+                self.log("IN ep86 len=%d data=%s" % (len(out), out[:16].hex()))
+            elif n <= 3 or n % 5000 == 0:
                 self.log("IN ep86 HID poll #%d len=%d" % (n, length))
-            return bytes(min(length, 16))
+            return out if out else bytes(min(length, 16))
         if epnum == 0x02:        # isochronous IN 0x82 (audio)
             with self.lock:
                 data = self.audio.next_in_payload(length)
@@ -863,6 +909,38 @@ class DdjRzxDevice:
                          (n, length, len(data), frames, rate))
             return data
         return b""
+
+    def profile_record(self, kind, parse_ns, handle_ns, send_ns, packets=0,
+                       sleep_ns=0):
+        rec = self.profile.get(kind)
+        if rec is None:
+            rec = {"count": 0, "parse_ns": 0, "handle_ns": 0,
+                   "send_ns": 0, "sleep_ns": 0, "packets": 0}
+            self.profile[kind] = rec
+        rec["count"] += 1
+        rec["parse_ns"] += parse_ns
+        rec["handle_ns"] += handle_ns
+        rec["send_ns"] += send_ns
+        rec["sleep_ns"] += sleep_ns
+        rec["packets"] += packets
+
+    def profile_sent(self, kind, due, sent_at):
+        rec = self.sent_profile.get(kind)
+        if rec is None:
+            rec = {"count": 0, "late_ns": 0, "max_late_ns": 0}
+            self.sent_profile[kind] = rec
+        late = int(max(0.0, sent_at - due) * 1e9)
+        rec["count"] += 1
+        rec["late_ns"] += late
+        if late > rec["max_late_ns"]:
+            rec["max_late_ns"] = late
+
+    def stats(self):
+        with self.lock:
+            st = self.audio.stats()
+            st["profile"] = {k: dict(v) for k, v in self.profile.items()}
+            st["sent"] = {k: dict(v) for k, v in self.sent_profile.items()}
+        return st
 
     def close(self):
         with self.lock:
@@ -1010,6 +1088,129 @@ def ret_unlink(seqnum, status):
     return URB_HEADER.pack(RET_UNLINK, seqnum, 0, 0, 0) + struct.pack(">i24x", status)
 
 
+class PreciseWaiter:
+    """High-resolution waitable timer for sub-15 ms USB frame pacing.
+
+    Plain time.sleep()/Condition.wait() on Windows can coalesce short waits
+    into ~15.6 ms scheduler ticks (observed as 16ms,0ms,0ms patterns in worker
+    threads), which made the audio scheduler send completions in 15 ms bursts.
+    CreateWaitableTimerExW(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION) wakes with
+    ~0.05-0.1 ms precision for 1-5 ms waits without busy-spinning CPU.
+    """
+
+    def __init__(self):
+        self.handle = None
+        self.k32 = None
+        if os.name != "nt":
+            return
+        try:
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateWaitableTimerExW.restype = wintypes.HANDLE
+            k32.CreateWaitableTimerExW.argtypes = [
+                ctypes.c_void_p, ctypes.c_wchar_p,
+                wintypes.DWORD, wintypes.DWORD]
+            k32.SetWaitableTimer.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(ctypes.c_int64),
+                wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p,
+                wintypes.BOOL]
+            k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            k32.WaitForSingleObject.restype = wintypes.DWORD
+            h = k32.CreateWaitableTimerExW(
+                None, None, 0x00000002, 0x001F0003)
+            if h:
+                self.k32 = k32
+                self.handle = h
+        except Exception:
+            self.handle = None
+
+    def wait(self, seconds):
+        if seconds <= 0:
+            return
+        if self.handle is not None:
+            due = ctypes.c_int64(-max(1, int(seconds * 1e7)))
+            self.k32.SetWaitableTimer(self.handle, ctypes.byref(due),
+                                      False, None, None, False)
+            self.k32.WaitForSingleObject(self.handle, 0xFFFFFFFF)
+        else:
+            time.sleep(seconds)
+
+    def close(self):
+        if self.handle is not None and self.k32 is not None:
+            try:
+                self.k32.CloseHandle(self.handle)
+            except Exception:
+                pass
+        self.handle = None
+
+
+class ResponseScheduler:
+    """Single-writer response queue ordered by wall-clock due time.
+
+    The Session reader must never sleep on pacing/throttling (that serialized
+    audio ISO behind MIDI/HID polls and vice versa).  It parses requests and
+    builds responses, then hands them here with a due timestamp; this one
+    daemon thread performs all socket writes in due-time order.
+    """
+
+    def __init__(self, sock, device=None):
+        self.sock = sock
+        self.device = device
+        self.cond = threading.Condition()
+        self.heap = []
+        self.counter = 0
+        self.stop = False
+        self.waiter = PreciseWaiter()
+        self.thread = threading.Thread(target=self._run, daemon=True,
+                                       name="usbip-tx")
+        self.thread.start()
+
+    def schedule(self, due, data, kind="resp"):
+        with self.cond:
+            if self.stop:
+                return
+            self.counter += 1
+            heapq.heappush(self.heap, (due, self.counter, kind, data))
+            self.cond.notify()
+
+    def _run(self):
+        while True:
+            with self.cond:
+                if self.stop:
+                    return
+                if not self.heap:
+                    self.cond.wait(0.5)
+                    continue
+                due, _seq, _kind, _data = self.heap[0]
+                now = time.monotonic()
+                rem = due - now
+                if rem > 0:
+                    data = None
+                else:
+                    due2, _seq2, kind2, data = heapq.heappop(self.heap)
+            if data is None:
+                # High-resolution timer: cap slice at 5 ms so newly
+                # scheduled immediate responses are not delayed long.
+                self.waiter.wait(min(max(0.0, rem - 0.0001), 0.005))
+                continue
+            try:
+                self.sock.sendall(data)
+                if self.device is not None:
+                    self.device.profile_sent(kind2, due2, time.monotonic())
+            except OSError:
+                with self.cond:
+                    self.stop = True
+                return
+
+    def close(self):
+        with self.cond:
+            self.stop = True
+            self.heap.clear()
+            self.cond.notify_all()
+        self.thread.join(timeout=1.0)
+        self.waiter.close()
+
+
 class Session:
     def __init__(self, conn, device):
         self.conn = conn
@@ -1019,22 +1220,30 @@ class Session:
         self.conn.sendall(data)
 
     def serve(self):
+        scheduler = ResponseScheduler(self.conn, self.device)
         try:
             while True:
+                t0 = time.perf_counter_ns()
                 req = parse_urb(self.conn)
+                t1 = time.perf_counter_ns()
+                now = time.monotonic()
+                due = now
+                packets = 0
                 if isinstance(req, tuple):
-                    self.send(ret_unlink(req[1], 0))
-                    continue
-                if req.is_control:
+                    kind = "unlink"
+                    response = ret_unlink(req[1], 0)
+                elif req.is_control:
+                    kind = "control"
                     status, data = self.device.control(req.setup, req.data)
                     if req.is_in:
-                        self.send(ret_submit(req.seqnum, status, data[:req.length],
-                                             actual=min(len(data), req.length)))
+                        response = ret_submit(req.seqnum, status, data[:req.length],
+                                              actual=min(len(data), req.length))
                     else:
-                        self.send(ret_submit(req.seqnum, status, actual=len(req.data)))
+                        response = ret_submit(req.seqnum, status, actual=len(req.data))
                 elif req.is_iso:
+                    packets = len(req.iso)
                     if self.device.realtime:
-                        self.device.pace_iso(req.direction, len(req.iso))
+                        due = self.device.iso_due(req.direction, len(req.iso), now)
                     iso, data = [], b""
                     for offset, length, _actual, _status in req.iso:
                         if req.is_in:
@@ -1048,18 +1257,34 @@ class Session:
                                 iso.append((offset, length, 0, status))
                             else:
                                 iso.append((offset, length, len(chunk), 0))
-                    self.send(ret_submit(req.seqnum, 0, data,
-                                         actual=len(data) if req.is_in else req.length,
-                                         iso=iso, start_frame=req.start_frame))
+                    kind = "iso_in" if req.is_in else "iso_out"
+                    response = ret_submit(req.seqnum, 0, data,
+                                          actual=len(data) if req.is_in else req.length,
+                                          iso=iso, start_frame=req.start_frame)
                 elif req.is_in:
+                    epnum = req.ep & 0x7f
+                    kind = {0x03: "midi_in", 0x06: "hid_in"}.get(epnum, "in_%02x" % epnum)
+                    packets = 1
+                    if epnum in (0x03, 0x06):
+                        due = self.device.poll_due(epnum, now)
                     data = self.device.endpoint_in(req.ep | 0x80, req.length)
-                    self.send(ret_submit(req.seqnum, 0, data[:req.length]))
+                    response = ret_submit(req.seqnum, 0, data[:req.length])
                 else:
+                    epnum = req.ep & 0x7f
+                    kind = {0x04: "midi_out", 0x05: "hid_out"}.get(epnum, "out_%02x" % epnum)
+                    packets = 1
                     status = self.device.endpoint_out(req.ep, req.data)
-                    self.send(ret_submit(req.seqnum, status, actual=len(req.data)))
+                    response = ret_submit(req.seqnum, status, actual=len(req.data))
+                t2 = time.perf_counter_ns()
+                scheduler.schedule(due, response, kind)
+                t3 = time.perf_counter_ns()
+                sleep_ns = int(max(0.0, due - now) * 1e9)
+                self.device.profile_record(kind, t1 - t0, t2 - t1, t3 - t2,
+                                           packets, sleep_ns)
         except (ConnectionError, OSError, ProtocolError):
             pass
         finally:
+            scheduler.close()
             try:
                 self.conn.close()
             except OSError:
@@ -1169,9 +1394,16 @@ def control_loop(device, port):
                     elif parts[0] == "note" and len(parts) == 4:
                         status, note, vel = (int(x, 16) for x in parts[1:4])
                         pkt = bytes([0x09, status, note, vel])
-                    elif parts[0] == "stats":
+                    elif parts[0] == "hid" and len(parts) >= 2:
+                        rep = bytes.fromhex("".join(parts[1:]))[:16].ljust(16, b"\0")
                         with device.lock:
-                            st = device.audio.stats()
+                            device.hid_in_queue.append(rep)
+                        device.log("CTRL hid IN %s" % rep.hex())
+                        f.write(b"OK\n")
+                        f.flush()
+                        continue
+                    elif parts[0] == "stats":
+                        st = device.stats()
                         f.write(("OK %s\n" % json.dumps(st, sort_keys=True)).encode())
                         f.flush()
                         continue

@@ -361,11 +361,16 @@ issues:
   Confirmed live with the real driver bound to the emulated device -
   Windows showed it as a normal audio device ("Line (3- PIONEER DJ
   DDJ-RZX)"), and a 440 Hz tone played through it round-tripped to a
-  captured WAV measuring exactly 440.0 Hz. The one open gap: the USB/IP
-  server currently answers audio and non-audio (MIDI/HID poll) requests
-  on one shared session serially, so live throughput only reaches about
-  half real-time - correct in content, not yet real-time without further
-  work on the I/O loop.
+  captured WAV measuring exactly 440.0 Hz, at full real-time speed (a
+  1-second tone takes about 1 second to play, sustaining roughly 8,000
+  isochronous packets/s each direction at 48 kHz). Getting there took a
+  second pass: the server originally answered everything - audio and the
+  MIDI/HID idle polls the real driver sends tens of thousands of times a
+  second - on one blocking, serial path, which held playback to under half
+  real-time. It now parses and dispatches requests without blocking,
+  throttles the idle MIDI/HID polls to a sane rate instead of answering
+  them as fast as they arrive, and schedules audio completions against a
+  drift-free clock so brief delays don't accumulate into a slowdown.
 - **rekordbox 6 isn't a finished, clean recipe either way** - both
   approaches above are experimental and manual-only, not run by
   `boot_ddjrzx.sh`. Approach A crashes rekordbox on the side screens;
