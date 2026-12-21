@@ -311,8 +311,17 @@ issues:
   directly probing for it with and without the device attached. This isn't
   fixable by changing our device's descriptors; it would need a different
   USB/IP driver with an older-style virtual host-controller model.
-- The six-screen stream isn't stable long-term (observed to stop after
-  roughly 95 seconds).
+- The six-screen stream isn't a hands-off "leave it running" recipe yet:
+  in the one session where it stopped after roughly 95 seconds, the cause
+  traced back to the test operator closing rekordbox's main window partway
+  through, not an automatic disconnect from `DdjManager` itself - there is
+  no ~95-second timer or retry limit in that code path. What *does* matter
+  for stability is the UDP discovery beacon the emulated unit sends:
+  rekordbox only keeps its screen/video mode active while it keeps hearing
+  a fresh discovery reply roughly once a second, and the unit's own side
+  gives up on an unanswered beacon after about 10 seconds. A relay or
+  bridge standing in for the device has to keep answering every beacon
+  continuously - a one-time reply is not enough to hold the link open.
 - **Repeatedly detaching/reattaching the `2b73:0014` USB/IP device in quick
   succession has triggered a real Windows bugcheck** (`DRIVER_IRQL_NOT_LESS_OR_EQUAL`),
   attributed by Windows' own crash report to Pioneer's real
