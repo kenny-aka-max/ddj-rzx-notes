@@ -183,6 +183,20 @@ against Windows's own live Plug-and-Play view of a real connected unit
 (interface numbering, endpoint directions, HID report descriptor length,
 etc. all match).
 
+The firmware actually carries **two** descriptor profiles for this
+identity, not one - a 3-interface, 64-byte-endpoint full-speed profile
+(`bConfigurationValue=2`) and a 4-interface high-speed profile with the
+vendor isochronous pair (`bConfigurationValue=1`). These are not two
+simultaneous configurations; they're USB's normal full-speed/high-speed
+*alternate descriptor* mechanism for one device. The firmware selects
+between them by reading the AM335x MUSB core's own `POWER` register
+(`HSENAB`/`HSMODE` bits) right after attach and picking the matching
+table entry - no link-negotiation logic of its own, just reading back
+what the USB core already decided. On any present-day USB host
+(including the USB/IP setup below) that resolves to the high-speed
+profile, which is the one Windows actually shows in Plug-and-Play (HID
+at interface 3, matching the recovered descriptor above).
+
 ### A host-side USB/IP virtual device for `2b73:0014`
 
 [USB/IP](https://github.com/vadimgrn/usbip-win2) is a standard way to make
