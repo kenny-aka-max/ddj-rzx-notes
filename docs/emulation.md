@@ -215,7 +215,9 @@ descriptor tree above, answers:
   host-hello → device-challenge → host-response → accept), reproducing the
   real device's FNV-1a-based exchange described in
   [`security-handshake.md`](security-handshake.md).
-- UAC endpoint sample-rate control (`SET_CUR`/`GET_CUR` on 44.1/48/96 kHz).
+- UAC endpoint sample-rate control (`SET_CUR`/`GET_CUR` on 44.1/48/96 kHz),
+  both the standard-endpoint and class-endpoint request forms (the real
+  Pioneer audio driver uses the class form).
 - The `DDJ-RZX_Config.exe` vendor control-transfer protocol, for the parts
   already documented in [`config-utility-protocol.md`](config-utility-protocol.md).
 - A control channel for injecting synthetic device→host MIDI (so button
@@ -328,22 +330,24 @@ issues:
   firmware, not produced by real RTOS or panel-MCU code running anywhere.
   Building an actual QEMU machine model for that SoC family would be a much
   larger undertaking.
-- **Real audio is not implemented, though its wire format is now known.**
-  The vendor isochronous interface (`2b73:0014`, interface 0 alternate
-  setting 1: two asynchronous isochronous endpoints, `0x01` OUT / `0x82`
-  IN) carries 10 channels of 24-bit PCM, packed little-endian, 30 bytes
-  per sample-frame, at 44.1/48/96 kHz - confirmed from the firmware's own
+- **Real audio streaming itself is not implemented, though its wire
+  format and control protocol are now known.** The vendor isochronous
+  interface (`2b73:0014`, interface 0 alternate setting 1: two
+  asynchronous isochronous endpoints, `0x01` OUT / `0x82` IN) carries 10
+  channels of 24-bit PCM, packed little-endian, 30 bytes per
+  sample-frame, at 44.1/48/96 kHz - confirmed from the firmware's own
   USB descriptor tables plus the real, signed Pioneer driver
   (`DDJ-RZXAudio64.sys`, a PortCls/KS miniport, not a standard USB Audio
   Class driver) bound to a real unit. Sample-rate selection is a
-  **class-endpoint** control request (`bmRequestType 0x22`, endpoint 2),
-  not the standard-endpoint form the current USB/IP server implements -
-  confirmed directly by attaching the real driver to the emulated device,
-  which retries that exact request five times and gets STALLed every
-  time, since `tools/ddjrzx_usbip_device.py`'s sample-rate handler only
-  matches standard-endpoint requests. A future implementation needs to
-  accept the class-endpoint form too, and actually move PCM data on both
-  endpoints instead of discarding/zero-filling them.
+  **class-endpoint** control request (`bmRequestType 0x22` for `SET_CUR`
+  / `0xA2` for `GET_CUR`, endpoint 2) - the USB/IP server now accepts
+  both that form and the standard-endpoint form (confirmed by replaying
+  the real driver's exact logged request bytes; it previously only
+  matched the standard form and STALLed the real driver's class request
+  five times on every stream-start attempt). PCM data itself is still
+  not moved on either endpoint: `0x01` OUT is discarded and `0x82` IN
+  returns zero-filled silence - actually carrying audio remains future
+  work.
 - **rekordbox 6 isn't a finished, clean recipe either way** - both
   approaches above are experimental and manual-only, not run by
   `boot_ddjrzx.sh`. Approach A crashes rekordbox on the side screens;

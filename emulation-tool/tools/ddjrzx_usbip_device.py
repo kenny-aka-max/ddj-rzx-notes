@@ -426,9 +426,14 @@ class DdjRzxDevice:
                 return self._ok()
             return self._stall()
 
-        # Standard endpoint requests: UAC endpoint sampling-frequency control
-        # (FUN_8002de4c, finding 129). Selector (wValue >> 8) must be 1.
-        if kind == 0 and recipient == 2:
+        # Endpoint sampling-frequency control (FUN_8002de4c, finding 129).
+        # The real DDJ-RZXAudio64.sys sends this as a CLASS endpoint request
+        # (bmRequestType 0x22 for SET_CUR / 0xA2 for GET_CUR), while the
+        # existing protocol tests also use the standard-endpoint form
+        # (0x02/0x82).  Route both through the same rate logic.  wIndex may
+        # be either the bare endpoint number (1/2) or the full endpoint
+        # address (0x0081/0x0082); selector (wValue >> 8) must be 1.
+        if kind in (0, 0x20) and recipient == 2:
             epnum = index & 0x0f
             selector = (value >> 8) & 0xff
             if selector == 1 and epnum in (1, 2):
@@ -447,7 +452,7 @@ class DdjRzxDevice:
                         return self._stall()
                     r = self.rates[rate_index]
                     return self._ok(bytes([r & 0xff, (r >> 8) & 0xff, (r >> 16) & 0xff]))
-            if req == REQ_GET_STATUS and direction_in:
+            if kind == 0 and req == REQ_GET_STATUS and direction_in:
                 return self._ok(b"\x00\x00")
             return self._stall()
 
