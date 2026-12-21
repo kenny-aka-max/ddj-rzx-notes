@@ -79,6 +79,16 @@ pattern used across a lot of consumer electronics, not a flaw; exactly
 what triggers it on this unit is still being pinned down (see the
 caveat above).
 
+Once that mode flag is set, the centre screen's content comes from the
+same small, structured data record the normal on-screen settings menu
+uses internally to describe each row of text (a short list of row
+labels and values, sent down the same internal link the rest of the
+unit's status/control data travels over). Emulating this mode without
+that record present correctly produces a plain black screen - not a
+bug, just an empty menu with nothing in it to draw - and feeding the
+same record format back in reproduces the real two-column layout
+(title bar, left-hand labels, right-hand values) exactly.
+
 The menu also isn't purely a one-time boot decision - the running
 firmware can be told, over its normal internal command mechanism, to
 move between a "test" state and a further "confirmed" sub-state
