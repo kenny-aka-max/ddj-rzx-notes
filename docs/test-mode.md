@@ -13,23 +13,21 @@ unit, which independently confirms everything below.
 Pioneer's own service manual documents powering the unit off, holding
 the **left deck's SHIFT button together with its DECK 1 button**, then
 powering it on, to bring up a diagnostic menu on the centre screen
-instead of the normal UI. Firmware analysis independently identified a
-boot-time check that reads two specific bits from the panel's button
-scan and, read literally, would enter this mode on *either* button held
-alone as well as both together.
+instead of the normal UI. Firmware analysis independently identified
+the exact boot-time check behind this: both buttons must be held down
+together (not either one alone) at the single instant the firmware
+takes its one snapshot of button state during boot.
 
-**A live test on real hardware did not reproduce this** - holding left
-SHIFT alone, left DECK 1 alone, or both together at power-on all
-produced a completely normal boot, not the diagnostic menu, on the unit
-tested. So treat the procedure above as what Pioneer's documentation
-says, not as something independently confirmed working here: either
-this particular unit's firmware revision behaves differently than
-assumed, the boot-time check reads something more specific than a
-simple "either bit held" snapshot of live button state, or the
-identification of which two bits correspond to these two buttons needs
-revisiting. All of the power-cycles involved are safe and reversible
-either way, so there's nothing to be cautious about in trying it
-yourself - just don't expect it to necessarily work as described.
+**Confirmed working on real hardware**: holding left SHIFT together
+with left DECK 1 at power-on did bring up the diagnostic menu. An
+earlier attempt at this same test produced a normal boot instead - that
+turned out to be a narrow timing race, not a wrong combination: the
+firmware takes its single snapshot of button state very early in boot,
+before its own button-scanning hardware has necessarily caught up with
+a key held from the very moment power is applied, so an unlucky instant
+in that race can read "nothing held" even with the combo held down
+throughout. Holding the combo a touch past that initial instant (or
+simply trying again) avoids it, as the confirmed test above shows.
 
 **Leaving it is simple and safe**: a `BACK` press, or just
 power-cycling the unit again with nothing held, returns to normal
@@ -71,13 +69,12 @@ exactly as it was.
 ## The technical mechanism, briefly
 
 At boot, once the panel microcontroller's first status report comes
-in, the firmware checks two specific single-bit fields in that report,
-plausibly - but, per the live-test result above, not yet confirmed to
-be - two particular physical buttons on the left deck's panel. This is
-the classic "hold a button combo while powering on" service-mode
-pattern used across a lot of consumer electronics, not a flaw; exactly
-what triggers it on this unit is still being pinned down (see the
-caveat above).
+in, the firmware checks two specific single-bit fields in that report -
+confirmed to correspond to the left deck's SHIFT and DECK 1 buttons -
+and only proceeds to the diagnostic menu if both read as held at that
+single instant. This is the classic "hold a button combo while powering
+on" service-mode pattern used across a lot of consumer electronics, not
+a flaw.
 
 Once that mode flag is set, the centre screen's content comes from the
 same small, structured data record the normal on-screen settings menu
