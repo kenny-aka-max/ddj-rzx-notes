@@ -180,11 +180,21 @@ in the order Linux reads them:
 | `mtd13` | `bbt` | 1 MiB | `0xFF00000` |
 
 That totals exactly 256 MiB, matching the real NAND chip size below.
-**Open discrepancy, not resolved here**: the updater binary's own string
-table maps `/dev/mtd9` to `gui.tar.gz` ("GuiRaw") rather than to `core`,
-which doesn't match this table's `mtd9=core`/`mtd10=gui` naming. Both
-readings are recorded as-is; nothing here should be treated as the final
-word on that mapping without a live `/proc/mtd` check on real hardware.
+**Resolved**: `mtd9` ("core" per `fw_env.txt`) is the raw staging target
+for `images/gui.tar.gz` (the updater's `GuiRaw` job writes it there as a
+plain byte dump, no filesystem), and `mtd10` ("gui") is where that
+archive actually ends up mounted - the updater's own `UbifsNandDownloader`
+object formats `/dev/mtd10` as UBI and extracts the GUI archive into a
+UBIFS volume named `gui` there, and the runtime init script
+(`pdj/apl_start`) confirms the same `mtd9 -> mtd10` raw-to-UBIFS pipeline
+for the GUI partition (and the analogous `mtd8 -> mtd6` pipeline for
+settings). Traced against the Linux 3.0.101 MTD command-line parser
+(`cmdlinepart.c`/`mtdpart.c`/`mtdcore.c`), which assigns `/dev/mtdN`
+sequentially in `fw_env.txt`'s listed order with no reordering or
+skipped entries - matching every other observed `/dev/mtdN` reference in
+the firmware (U-Boot mtd0, kernel banks mtd3/mtd4, rootfs mtd5, pdj
+mtd7). No live-hardware `/proc/mtd` check was needed; the static
+evidence chain is conclusive.
 
 Chip-level sizes, cross-checked against the official service manual's own
 part numbers:
