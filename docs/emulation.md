@@ -355,10 +355,17 @@ issues:
   both that form and the standard-endpoint form (confirmed by replaying
   the real driver's exact logged request bytes; it previously only
   matched the standard form and STALLed the real driver's class request
-  five times on every stream-start attempt). PCM data itself is still
-  not moved on either endpoint: `0x01` OUT is discarded and `0x82` IN
-  returns zero-filled silence - actually carrying audio remains future
-  work.
+  five times on every stream-start attempt). PCM data itself now moves on
+  both endpoints: `0x01` OUT is unpacked and written to a real WAV file,
+  and `0x82` IN generates a framed test tone at the negotiated rate.
+  Confirmed live with the real driver bound to the emulated device -
+  Windows showed it as a normal audio device ("Line (3- PIONEER DJ
+  DDJ-RZX)"), and a 440 Hz tone played through it round-tripped to a
+  captured WAV measuring exactly 440.0 Hz. The one open gap: the USB/IP
+  server currently answers audio and non-audio (MIDI/HID poll) requests
+  on one shared session serially, so live throughput only reaches about
+  half real-time - correct in content, not yet real-time without further
+  work on the I/O loop.
 - **rekordbox 6 isn't a finished, clean recipe either way** - both
   approaches above are experimental and manual-only, not run by
   `boot_ddjrzx.sh`. Approach A crashes rekordbox on the side screens;

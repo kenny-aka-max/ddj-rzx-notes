@@ -14,12 +14,16 @@ Use --selftest / tools/ddjrzx_usbip_test.py to validate the protocol without
 a Windows USB/IP driver.
 """
 import argparse
+import atexit
+import json
+import math
 import os
 import socket
 import struct
 import sys
 import threading
 import time
+from collections import deque
 
 USBIP_VERSION = 0x0111
 OP_REQ_IMPORT, OP_REP_IMPORT = 0x8003, 0x0003
@@ -112,6 +116,255 @@ HID_REPORT = bytes.fromhex(
 assert len(HID_REPORT) == 52
 
 VALID_RATES = (44100, 48000, 96000)
+
+# ---------------------------------------------------------------------------
+# Vendor isochronous audio format (finding 158)
+#   IF0 alt 1, vendor class 0xFF: EP 0x01 OUT / EP 0x82 IN, async isoch,
+#   high speed bInterval=1 (125 us microframe), wMaxPacketSize=1024.
+#   Payload (firmware FUN_8002de4c / FUN_8002e638 + DDJ-RZXAudio64.sys):
+#   10 channels x 24-bit signed PCM, packed little-endian, interleaved,
+#   30 bytes per sample-frame, no header/sync bytes.  Per-microframe frames:
+#     44100 Hz: 5/6 pattern, 441 frames per 80 microframes (6 on index % 80 == 0,
+#               otherwise 5 on even index / 6 on odd index)
+#     48000 Hz: 6 frames (180 bytes)
+#     96000 Hz: 12 frames (360 bytes)
+# ---------------------------------------------------------------------------
+AUDIO_CHANNELS = 10
+AUDIO_BYTES_PER_SAMPLE = 3
+AUDIO_BYTES_PER_FRAME = AUDIO_CHANNELS * AUDIO_BYTES_PER_SAMPLE  # 30
+HIGH_SPEED_MICROFRAME_S = 125e-6
+AUDIO_FULL_SCALE = 0x7FFFFF  # 8388607, signed 24-bit max
+AUDIO_TONE_FREQS = (440.0, 554.365, 659.255, 880.0, 1108.73,
+                    1318.51, 1760.0, 2217.46, 2637.02, 3520.0)
+AUDIO_TONE_GAINS = (0.20, 0.20, 0.08, 0.08, 0.08,
+                    0.08, 0.08, 0.08, 0.08, 0.08)
+
+
+def audio_packet_frames(rate, uframe_index):
+    """Nominal 10ch sample-frames carried by one high-speed uframe."""
+    if rate == 44100:
+        if uframe_index % 80 == 0:
+            return 6
+        return 5 if (uframe_index & 1) == 0 else 6
+    if rate == 48000:
+        return 6
+    if rate == 96000:
+        return 12
+    raise ValueError("unsupported audio rate %r" % (rate,))
+
+
+def pack_pcm10_24(frames):
+    """Pack 10-channel signed 24-bit frames into interleaved LE wire bytes."""
+    out = bytearray()
+    for frame in frames:
+        if len(frame) != AUDIO_CHANNELS:
+            raise ValueError("expected %d channels, got %d" %
+                             (AUDIO_CHANNELS, len(frame)))
+        for value in frame:
+            iv = int(value)
+            if iv < -0x800000 or iv > AUDIO_FULL_SCALE:
+                raise ValueError("sample %d out of signed 24-bit range" % iv)
+            iv &= 0xFFFFFF
+            out.append(iv & 0xFF)
+            out.append((iv >> 8) & 0xFF)
+            out.append((iv >> 16) & 0xFF)
+    return bytes(out)
+
+
+def unpack_pcm10_24(payload):
+    """Unpack interleaved 10ch/24-bit LE PCM bytes into tuples of ints."""
+    if len(payload) % AUDIO_BYTES_PER_FRAME:
+        raise ValueError("payload length %d is not a multiple of %d" %
+                         (len(payload), AUDIO_BYTES_PER_FRAME))
+    frames = []
+    for off in range(0, len(payload), AUDIO_BYTES_PER_FRAME):
+        frame = []
+        for ch in range(AUDIO_CHANNELS):
+            p = off + ch * AUDIO_BYTES_PER_SAMPLE
+            v = payload[p] | (payload[p + 1] << 8) | (payload[p + 2] << 16)
+            if v & 0x800000:
+                v -= 0x1000000
+            frame.append(v)
+        frames.append(tuple(frame))
+    return frames
+
+
+class ToneGenerator:
+    """Fast LUT-based 10-channel test-tone generator for ISO IN 0x82."""
+
+    def __init__(self, rate, base_hz=440.0):
+        self.rate = rate
+        self.incs = []
+        self.phases = [0.0] * AUDIO_CHANNELS
+        self.luts = []
+        scale = float(base_hz) / 440.0
+        for freq, gain in zip(AUDIO_TONE_FREQS, AUDIO_TONE_GAINS):
+            self.incs.append(freq * scale * 1024.0 / rate)
+            amp = gain * AUDIO_FULL_SCALE
+            self.luts.append([
+                int(round(amp * math.sin(2.0 * math.pi * j / 1024.0)))
+                for j in range(1024)])
+
+    def frames_bytes(self, nframes):
+        out = bytearray()
+        phases = self.phases
+        incs = self.incs
+        luts = self.luts
+        for _ in range(nframes):
+            for ch in range(AUDIO_CHANNELS):
+                p = phases[ch]
+                v = luts[ch][int(p) & 1023]
+                p += incs[ch]
+                if p >= 1024.0:
+                    p -= 1024.0
+                phases[ch] = p
+                out.append(v & 0xFF)
+                out.append((v >> 8) & 0xFF)
+                out.append((v >> 16) & 0xFF)
+        return bytes(out)
+
+
+class StereoWavWriter:
+    """Streaming stereo 24-bit PCM WAV writer (L=ch0, R=ch1 downmix)."""
+
+    def __init__(self, path, rate):
+        self.path = path
+        self.rate = int(rate)
+        self.data_bytes = 0
+        self.frames = 0
+        parent = os.path.dirname(os.path.abspath(path))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        self.f = open(path, "wb")
+        self._patch_header()
+
+    def _header(self):
+        byte_rate = self.rate * 2 * AUDIO_BYTES_PER_SAMPLE
+        block_align = 2 * AUDIO_BYTES_PER_SAMPLE
+        return (b"RIFF" + struct.pack("<I", 36 + self.data_bytes) +
+                b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 2, self.rate,
+                                           byte_rate, block_align, 24) +
+                b"data" + struct.pack("<I", self.data_bytes))
+
+    def _patch_header(self):
+        self.f.seek(0)
+        self.f.write(self._header())
+        self.f.flush()
+        self.f.seek(44 + self.data_bytes)
+
+    def write_frames(self, frames):
+        buf = bytearray()
+        for frame in frames:
+            for ch in (0, 1):
+                v = int(frame[ch]) & 0xFFFFFF
+                buf.append(v & 0xFF)
+                buf.append((v >> 8) & 0xFF)
+                buf.append((v >> 16) & 0xFF)
+        if buf:
+            self.f.write(buf)
+            self.data_bytes += len(buf)
+            self.frames += len(frames)
+            self._patch_header()
+
+    def close(self):
+        try:
+            self._patch_header()
+            self.f.close()
+        except OSError:
+            pass
+
+
+class AudioStream:
+    """State for the 10ch/24-bit vendor isochronous audio endpoints."""
+
+    def __init__(self, device, tone_hz=440.0, out_path=None):
+        self.device = device
+        self.tone_hz = float(tone_hz)
+        self.out_path = out_path
+        self.tone = ToneGenerator(device.rates[2], self.tone_hz)
+        self.out_pending = bytearray()
+        self.out_frames = deque(maxlen=8192)
+        self.out_packet_count = 0
+        self.out_byte_count = 0
+        self.out_frame_count = 0
+        self.out_nonzero_frames = 0
+        self.in_packet_count = 0
+        self.in_byte_count = 0
+        self.in_frame_count = 0
+        self.in_uframe_index = 0
+        self.wav = None
+        self.wav_bytes = 0
+
+    @property
+    def rate(self):
+        return self.device.rates[2]
+
+    def set_rate(self, rate):
+        self.tone = ToneGenerator(rate, self.tone_hz)
+        self.in_uframe_index = 0
+        if self.wav is not None and self.wav.frames == 0:
+            self.wav.close()
+            self.wav = None
+
+    def reset_stream(self):
+        self.out_pending.clear()
+        self.in_uframe_index = 0
+        self.tone = ToneGenerator(self.rate, self.tone_hz)
+
+    def feed_out_payload(self, payload):
+        self.out_packet_count += 1
+        self.out_byte_count += len(payload)
+        self.out_pending.extend(payload)
+        nframes = len(self.out_pending) // AUDIO_BYTES_PER_FRAME
+        if nframes <= 0:
+            return
+        nbytes = nframes * AUDIO_BYTES_PER_FRAME
+        raw = bytes(self.out_pending[:nbytes])
+        del self.out_pending[:nbytes]
+        frames = unpack_pcm10_24(raw)
+        self.out_frame_count += len(frames)
+        self.out_nonzero_frames += sum(1 for fr in frames if any(fr))
+        self.out_frames.extend(frames)
+        if self.out_path:
+            if self.wav is None:
+                self.wav = StereoWavWriter(self.out_path, self.rate)
+            self.wav.write_frames(frames)
+            self.wav_bytes = self.wav.data_bytes
+
+    def next_in_payload(self, requested_length):
+        nominal = audio_packet_frames(self.rate, self.in_uframe_index)
+        cap = max(0, requested_length // AUDIO_BYTES_PER_FRAME)
+        nframes = min(nominal, cap)
+        self.in_uframe_index += 1
+        if nframes <= 0:
+            return b""
+        if self.tone is None:
+            self.tone = ToneGenerator(self.rate, self.tone_hz)
+        data = self.tone.frames_bytes(nframes)
+        self.in_packet_count += 1
+        self.in_byte_count += len(data)
+        self.in_frame_count += nframes
+        return data
+
+    def stats(self):
+        return {
+            "rate": self.rate,
+            "out_packets": self.out_packet_count,
+            "out_bytes": self.out_byte_count,
+            "out_frames": self.out_frame_count,
+            "out_nonzero_frames": self.out_nonzero_frames,
+            "in_packets": self.in_packet_count,
+            "in_bytes": self.in_byte_count,
+            "in_frames": self.in_frame_count,
+            "in_uframe_index": self.in_uframe_index,
+            "wav": self.out_path,
+            "wav_bytes": self.wav_bytes,
+        }
+
+    def close(self):
+        if self.wav is not None:
+            self.wav.close()
+            self.wav = None
 
 SYSEX_HDR = bytes.fromhex("f0 00 40 05 00 00 00 14 00")
 TAIL_CONST = bytes.fromhex("0f 00 0a 03 04 06 0b 0d 0e 08 0d 08 0e 01 08 04 00 01 0b 0c")
@@ -335,11 +588,16 @@ class MidiHandshake:
 class DdjRzxDevice:
     """Protocol state of the emulated 2b73:0014 media device."""
 
-    def __init__(self, log=None):
+    def __init__(self, log=None, audio_out_path=None, tone_hz=440.0,
+                 realtime=False):
         self.log = log or (lambda s: None)
         self.configuration = 1
         self.alt = {}
         self.rates = {1: 44100, 2: 44100}
+        self.audio = AudioStream(self, tone_hz=tone_hz, out_path=audio_out_path)
+        self.realtime = realtime
+        self._iso_next = {0: 0.0, 1: 0.0}
+        self._iso_last = {0: 0.0, 1: 0.0}
         # 7-byte per-device configuration record (finding 116). Initial
         # values are not proven; zero is a neutral placeholder.
         self.config_record = bytearray(7)
@@ -417,6 +675,9 @@ class DdjRzxDevice:
                 return self.descriptor(desc_type, desc_index, length)
             if req == REQ_SET_INTERFACE and not direction_in:
                 self.alt[index] = value
+                if index == 0:
+                    with self.lock:
+                        self.audio.reset_stream()
                 return self._ok()
             if req == REQ_GET_INTERFACE and direction_in:
                 return self._ok(bytes([self.alt.get(index, 0)]))
@@ -446,6 +707,8 @@ class DdjRzxDevice:
                         return self._stall()
                     self.rates[1] = rate
                     self.rates[2] = rate
+                    self.audio.set_rate(rate)
+                    self.log("audio: sample rate set to %d Hz" % rate)
                     return self._ok()
                 if req == 0x81 and direction_in:           # GET_CUR
                     if length < 3:
@@ -509,20 +772,56 @@ class DdjRzxDevice:
         self.log("vendor set idx=%04x val=%04x record=%s" % (
             index, value, self.config_record.hex()))
 
+    def pace_iso(self, direction, packets):
+        """Pace ISO completions to high-speed 125 us/microframe slots.
+
+        Without pacing the real driver resubmits capture URBs as fast as
+        USB/IP answers them (~170k packets/s observed with the placeholder),
+        which is neither rate-correct nor sustainable for PCM generation.
+        Separate IN/OUT clocks let both streams be active concurrently.
+        """
+        if not packets:
+            return
+        now = time.monotonic()
+        # IN and OUT can both occupy the same high-speed microframe; when
+        # both directions are active (within 50 ms), charge half a slot per
+        # packet per direction so the single USB/IP session thread sustains
+        # ~8000 IN + ~8000 OUT packets/s instead of serializing both clocks.
+        other = self._iso_last.get(1 - direction, 0.0)
+        both_active = (now - other) < 0.05
+        self._iso_last[direction] = now
+        slot = HIGH_SPEED_MICROFRAME_S * (0.5 if both_active else 1.0)
+        nxt = self._iso_next.get(direction, 0.0)
+        due = nxt if nxt > now else now
+        self._iso_next[direction] = due + packets * slot
+        if due > now:
+            time.sleep(due - now)
+
     def endpoint_out(self, ep, payload):
-        self.log("OUT ep%02x len=%d data=%s" % (ep & 0x7f, len(payload), payload[:64].hex()))
-        if (ep & 0x7f) == 0x04:
+        epnum = ep & 0x7f
+        if epnum == 0x01:
+            # Isochronous vendor audio OUT: 10ch x 24-bit packed LE PCM.
+            with self.lock:
+                self.audio.feed_out_payload(payload)
+                n = self.audio.out_packet_count
+                frames = self.audio.out_frame_count
+                nz = self.audio.out_nonzero_frames
+                rate = self.audio.rate
+            if n <= 3 or n % 40000 == 0:
+                self.log("OUT ep01 audio packet #%d len=%d frames=%d nonzero=%d rate=%d" %
+                         (n, len(payload), frames, nz, rate))
+            return 0
+        self.log("OUT ep%02x len=%d data=%s" % (epnum, len(payload), payload[:64].hex()))
+        if epnum == 0x04:
             # USB-MIDI bulk OUT: 4-byte cable-0 event packets.
             with self.lock:
                 self.midi.feed_usb_midi(payload)
             return 0
-        if (ep & 0x7f) == 0x05:
+        if epnum == 0x05:
             # HID interrupt OUT report.
             with self.lock:
                 self.hid_in_queue.append(payload[:16].ljust(16, b"\0"))
             return 0
-        if (ep & 0x7f) == 0x01:
-            return 0  # isochronous audio OUT discarded in this prototype
         return 0
 
     def endpoint_in(self, ep, length):
@@ -555,12 +854,19 @@ class DdjRzxDevice:
             return bytes(min(length, 16))
         if epnum == 0x02:        # isochronous IN 0x82 (audio)
             with self.lock:
-                n = self.in_counts.get(0x02, 0) + 1
-                self.in_counts[0x02] = n
-            if n <= 3 or n % 50000 == 0:
-                self.log("IN ep82 audio poll #%d len=%d" % (n, length))
-            return bytes(length)
+                data = self.audio.next_in_payload(length)
+                n = self.audio.in_packet_count
+                frames = self.audio.in_frame_count
+                rate = self.audio.rate
+            if n <= 3 or n % 40000 == 0:
+                self.log("IN ep82 audio packet #%d req=%d actual=%d frames=%d rate=%d" %
+                         (n, length, len(data), frames, rate))
+            return data
         return b""
+
+    def close(self):
+        with self.lock:
+            self.audio.close()
 
 
 # -- USB/IP protocol helpers ---------------------------------------------------
@@ -727,11 +1033,21 @@ class Session:
                     else:
                         self.send(ret_submit(req.seqnum, status, actual=len(req.data)))
                 elif req.is_iso:
+                    if self.device.realtime:
+                        self.device.pace_iso(req.direction, len(req.iso))
                     iso, data = [], b""
                     for offset, length, _actual, _status in req.iso:
                         if req.is_in:
-                            data += self.device.endpoint_in(req.ep | 0x80, length)
-                        iso.append((offset, length, length if req.is_in else 0, 0))
+                            chunk = self.device.endpoint_in(req.ep | 0x80, length)
+                            data += chunk
+                            iso.append((offset, length, len(chunk), 0))
+                        else:
+                            chunk = req.data[offset:offset + length]
+                            status = self.device.endpoint_out(req.ep, chunk)
+                            if status < 0:
+                                iso.append((offset, length, 0, status))
+                            else:
+                                iso.append((offset, length, len(chunk), 0))
                     self.send(ret_submit(req.seqnum, 0, data,
                                          actual=len(data) if req.is_in else req.length,
                                          iso=iso, start_frame=req.start_frame))
@@ -805,10 +1121,19 @@ def main(argv):
     ap.add_argument("--log", action="store_true")
     ap.add_argument("--ctrl-port", type=int, default=3241,
                     help="localhost line-control port for injecting raw USB-MIDI packets")
+    ap.add_argument("--audio-out", default=None,
+                    help="write a stereo 24-bit WAV of ISO OUT audio (L=ch0, R=ch1)")
+    ap.add_argument("--tone-hz", type=float, default=440.0,
+                    help="base frequency of the ISO IN 10-channel test tone (default 440 Hz)")
+    ap.add_argument("--no-iso-pacing", action="store_true",
+                    help="disable real-time 125 us/microframe pacing of ISO URBs")
     args = ap.parse_args(argv[1:])
     host, _, port = args.listen.rpartition(":")
     log = (lambda s: print("%s %s" % (time.strftime("%H:%M:%S"), s), flush=True)) if args.log else None
-    device = DdjRzxDevice(log)
+    device = DdjRzxDevice(log, audio_out_path=args.audio_out,
+                          tone_hz=args.tone_hz,
+                          realtime=not args.no_iso_pacing)
+    atexit.register(device.close)
     if args.ctrl_port:
         threading.Thread(target=control_loop, args=(device, args.ctrl_port),
                          daemon=True).start()
@@ -844,6 +1169,12 @@ def control_loop(device, port):
                     elif parts[0] == "note" and len(parts) == 4:
                         status, note, vel = (int(x, 16) for x in parts[1:4])
                         pkt = bytes([0x09, status, note, vel])
+                    elif parts[0] == "stats":
+                        with device.lock:
+                            st = device.audio.stats()
+                        f.write(("OK %s\n" % json.dumps(st, sort_keys=True)).encode())
+                        f.flush()
+                        continue
                     else:
                         raise ValueError("bad command")
                     with device.lock:
