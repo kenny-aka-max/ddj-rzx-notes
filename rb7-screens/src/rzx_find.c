@@ -1,5 +1,5 @@
 /* rzx_find: finds the addresses version.dll needs in a running rekordbox of any
- * version and writes them to C:\tmp\rzx_profile.txt. Read-only towards rekordbox.
+ * version and writes them to rzx.ini beside rekordbox.exe. Read-only towards rekordbox.
  *
  * Needs tracks loaded (two or more with different BPM is best). Asks for part of
  * each loaded track's title; or pass them: rzx_find --title1 abc --title2 def */
@@ -261,14 +261,28 @@ int main(void) {
     memset(&classes, 0, sizeof(classes));
     printf("  %d of %d rekordbox classes recognised\n", rzx_find_classes(proc, mod_base, &classes), RZX_NCLASSES);
 
-    CreateDirectoryA("C:\\tmp", NULL);
-    FILE *f = fopen(RZX_PROFILE_FILE, "w");
-    if (!f) { puts("Cannot write " RZX_PROFILE_FILE); return 1; }
+    /* keep the settings already in rzx.ini, replace the addresses */
+    rzx_dir_of(proc);
+    char path[MAX_PATH], kept[64][128], name[32];
+    int nkept = 0;
+    unsigned long long v;
+    FILE *f = fopen(rzx_file(path, "rzx.ini"), "r");
+    while (f && nkept < 64 && fgets(kept[nkept], sizeof(kept[0]), f)) {
+        int field = 0;
+        if (sscanf(kept[nkept], " %31[a-z0-9_]=%llx", name, &v) == 2)
+            for (int i = 0; i < RZX_NFIELDS; i++) field |= !strcmp(name, RZX_FIELDS[i].name);
+        if (!field) nkept++;
+    }
+    if (f) fclose(f);
+    f = fopen(path, "w");
+    if (!f) { printf("Cannot write %s (install first)\n", path); return 1; }
+    for (int i = 0; i < nkept; i++) fputs(kept[i], f);
+    if (nkept && !strchr(kept[nkept - 1], '\n')) fputc('\n', f);
     /* every data field, so that nothing of the built-in 7.2.20 table is left over */
     const uintptr_t values[] = { p.bpm, p.anlz, p.title, p.uiplayer, p.bpm_obj, p.title_path0,
                                  p.title_path1, p.title_tail0, p.title_tail1, p.artist };
     for (int i = 0; i < 10; i++) fprintf(f, "%s=%llx\n", RZX_FIELDS[i].name, (unsigned long long)values[i]);
     fclose(f);
-    printf("\nWritten to %s. Restart rekordbox to use it.\n", RZX_PROFILE_FILE);
+    printf("\nWritten to %s. Restart rekordbox to use it.\n", path);
     return score && titles && ui ? 0 : 2;
 }

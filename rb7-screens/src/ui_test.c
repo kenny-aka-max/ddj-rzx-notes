@@ -8,6 +8,7 @@ static void rzx_log(const char *fmt, ...) { (void)fmt; }   /* rzx_render.h's hea
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     HANDLE p = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, (DWORD)atoi(argv[1]));
+    if (p) rzx_dir_of(p);
     if (!p || !rzx_read_decks(p, (uintptr_t)strtoull(argv[2], NULL, 16))) { puts("read failed"); return 1; }
     for (int w = 0; w < 200 && (!g_cue_array || !g_fx_panel); w++) Sleep(100);
     rzx_read_decks(p, (uintptr_t)strtoull(argv[2], NULL, 16));

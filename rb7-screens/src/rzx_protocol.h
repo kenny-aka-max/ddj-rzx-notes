@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "rzx_files.h"
 
 #define RZX_DISCOVERY_PORT 45123
 #define RZX_NUM_PORTS 6
@@ -63,12 +64,13 @@ static uint16_t rzx_crc16_ccitt(const uint8_t *data, unsigned len) {
     return crc;
 }
 
-/* Off unless C:\\tmp\\rzx_log.txt exists when rekordbox starts. */
+/* Off unless rzx.ini says log=1 when rekordbox starts. */
 static void rzx_log(const char *fmt, ...) {
     static int on = -1;
-    if (on < 0) on = GetFileAttributesA("C:\\tmp\\rzx_log.txt") != INVALID_FILE_ATTRIBUTES;
+    if (on < 0) on = rzx_setting("log", 0);
     if (!on) return;
-    FILE *f = fopen("C:\\tmp\\rb7_patch_proof.log", "a");
+    char path[MAX_PATH];
+    FILE *f = fopen(rzx_file(path, "rzx.log"), "a");
     if (!f) return;
     SYSTEMTIME st;
     GetLocalTime(&st);

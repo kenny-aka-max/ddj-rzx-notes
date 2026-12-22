@@ -3,7 +3,7 @@
  * copy with the two lines added whenever it opens the mapping to read it. */
 #pragma once
 
-#define RZX_MAP_COPY L"C:\\tmp\\DDJ-RZX.midi.csv"
+static wchar_t g_map_copy[MAX_PATH];     /* rzx_mapping.csv beside rekordbox.exe */
 static const char RZX_MAP_LINES[] =
     "\r\nNeedleSearch,NeedleSearch,Value,BC5B,0,1,2,3,,,,,,Max=16383,Needle Search slide\r\n"
     "#,NeedleSearch+Touch,Button,9C5B,0,1,2,3,,,,,,,Needle Search touch\r\n";
@@ -35,8 +35,9 @@ static int rzx_make_mapping(const wchar_t *path) {
     if (!ok || n == 0 || n >= sizeof(text) - 1) return 0;
     text[n] = 0;
     if (strstr(text, "NeedleSearch")) return 0;              /* already there */
-    CreateDirectoryW(L"C:\\tmp", NULL);
-    HANDLE out = CreateFileW(RZX_MAP_COPY, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    char copy[MAX_PATH];
+    if (!MultiByteToWideChar(CP_ACP, 0, rzx_file(copy, "rzx_mapping.csv"), -1, g_map_copy, MAX_PATH)) return 0;
+    HANDLE out = CreateFileW(g_map_copy, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     if (out == INVALID_HANDLE_VALUE) return 0;
     ok = WriteFile(out, text, n, &wrote, NULL) && wrote == n;
     ok = ok && WriteFile(out, RZX_MAP_LINES, sizeof(RZX_MAP_LINES) - 1, &wrote, NULL);
@@ -48,7 +49,7 @@ static HANDLE WINAPI rzx_hook_create_file(LPCWSTR path, DWORD access, DWORD shar
                                           DWORD how, DWORD flags, HANDLE templ) {
     if (how == OPEN_EXISTING && !(access & (GENERIC_WRITE | DELETE)) && rzx_is_mapping(path) && rzx_make_mapping(path)) {
         rzx_log("needle search: rekordbox is reading the mapping with the two lines added");
-        path = RZX_MAP_COPY;
+        path = g_map_copy;
     }
     return g_real_create_file(path, access, share, sa, how, flags, templ);
 }

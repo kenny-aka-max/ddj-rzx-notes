@@ -49,10 +49,17 @@ Close the emulator before using the real controller.
 | Known gaps | Sampler Repeat beat axis not mapped; no deck video; controller utility settings not covered |
 
 ## Behaviour worth knowing
-- Settings live in `C:\tmp\`: `rzx_touch_search.txt` (exists = needle search
-  on), `rzx_fps.txt` (5..60), `rzx_no_handshake.txt`, `rzx_profile.txt`.
-- No log by default. Create an empty `C:\tmp\rzx_log.txt` to get one at
-  `C:\tmp\rb7_patch_proof.log` (it includes track titles and paths).
+- Everything of ours sits in the rekordbox folder beside `version.dll`:
+  `rzx.ini`, `rzx.log`, `rzx_mapping.csv`. The installer creates them and lets
+  ordinary users write to those three files (rekordbox cannot create files in
+  Program Files), so install with `install.bat` rather than copying the DLL.
+- `rzx.ini` (read when rekordbox starts):
+
+      log=0              1 = write rzx.log (includes track titles and paths)
+      fps=60             5..60 screen frames a second
+      needle_search=1    0 = off
+      handshake=1        0 = leave the controller's MIDI output to rekordbox
+      (name=hex lines)   addresses for a version that is not built in
 - rekordbox is handed a copy of its DDJ-RZX MIDI mapping with two needle search
   lines added; the file in Program Files is not changed.
 - It shares rekordbox's MIDI connection and never opens the ports itself.

@@ -5,7 +5,7 @@
  * RZX does not use: note 9C+deck 0x5B = finger down, control BC+deck 0x5B (+0x20 for the
  * low half) = position, 14 bits of the whole track. Sent to rekordbox's own MIDI
  * input callback as if from the controller. Off unless
- * C:\\tmp\\rzx_touch_search.txt exists. */
+ * Needle search can be turned off with needle_search=0 in rzx.ini. */
 #pragma once
 
 /* The controller's ports belong to rekordbox: only one program can have them.
@@ -152,7 +152,7 @@ static void rzx_search_step(void) {
     static int enabled = -1;
     static DWORD checked;
     if (enabled < 0 || GetTickCount() - checked > 2000) {
-        int now = GetFileAttributesA("C:\\tmp\\rzx_touch_search.txt") != INVALID_FILE_ATTRIBUTES;
+        int now = rzx_setting("needle_search", 1) != 0;
         if (now != (enabled > 0)) rzx_log("touch search: %s", now ? "on" : "off");
         enabled = now;
         checked = GetTickCount();

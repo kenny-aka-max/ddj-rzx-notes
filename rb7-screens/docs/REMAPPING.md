@@ -17,7 +17,7 @@ What moves with a new build: the four static bases (`bpm`, `anlz`, `title`,
 2. Start rekordbox, Performance mode, 4 decks. Load **4 different tracks**,
    one per deck (different titles and BPM).
 3. Run `rzx_find.exe` (or installer option F). Type each title.
-4. It writes `C:\tmp\rzx_profile.txt`. Restart rekordbox.
+4. It adds the addresses to `rzx.ini` in the rekordbox folder. Restart rekordbox.
 
 How it searches (`src/rzx_find.c`): it collects every heap pointer stored in
 the exe's writable sections, then tries each as a base and keeps the one whose
@@ -31,15 +31,15 @@ Build the render test (below) and run it from an empty folder:
     ui_test.exe <rekordbox PID> <rekordbox.exe base address, hex>
 
 It prints what it read (BPM, cues, FX, lists, track details) and writes one jpg
-per screen. Compare each against rekordbox's own window. `C:\tmp\rzx_profile_used.txt`
-shows the addresses in use and how many classes were recognised (8 of 8 expected).
+per screen. Compare each against rekordbox's own window. With `log=1` in `rzx.ini`,
+`rzx.log` shows the addresses in use and how many classes were recognised (8 of 8 expected).
 
 ## 3. When something is wrong
 Find which row of DATA-MAP.md feeds it, then:
 
 | Symptom | Look at |
 |---|---|
-| Screens blank / nothing read | `anlz` chain; create `C:\tmp\rzx_log.txt`, restart, read `C:\tmp\rb7_patch_proof.log` |
+| Screens blank / nothing read | `anlz` chain; set `log=1` in `rzx.ini`, restart, read `rzx.log` |
 | Class count below 8 | class renamed: search the exe for a similar `.?AV...` name, update `RZX_CLASSES` in `src/rzx_profile.h` (second number = which base class's vtable) |
 | One field wrong, rest fine | that object's layout moved: dump it and look for a value you can see on screen |
 

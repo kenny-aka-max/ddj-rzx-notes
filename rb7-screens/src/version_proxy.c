@@ -127,14 +127,9 @@ DWORD WINAPI VerInstallFileW(DWORD a, LPWSTR b, LPWSTR c, LPWSTR d, LPWSTR e, LP
 /* One thread per full-frame screen, so the three JPEG encodes run in
  * parallel. Each owns its socket while connected; the main loop below only
  * reconnects a port after this thread has dropped it. */
-/* Frames a second per screen: 60, or the number in C:\\tmp\\rzx_fps.txt. */
+/* Frames a second per screen: 60, or fps= in rzx.ini. */
 static int rzx_fps(void) {
-    int fps = 0;
-    FILE *f = fopen("C:\\tmp\\rzx_fps.txt", "r");
-    if (f) {
-        if (fscanf(f, "%d", &fps) != 1) fps = 0;
-        fclose(f);
-    }
+    int fps = rzx_setting("fps", 60);
     return fps >= 5 && fps <= 60 ? fps : 60;
 }
 
@@ -299,7 +294,7 @@ static DWORD WINAPI rzx_tcp_thread(LPVOID unused) {
 }
 
 /* Screen handshake, each time rekordbox opens the controller. An empty file
- * C:\\tmp\\rzx_no_handshake.txt leaves the MIDI output entirely to rekordbox. */
+ * handshake=0 in rzx.ini leaves the MIDI output entirely to rekordbox. */
 static DWORD WINAPI rzx_arm_thread(LPVOID unused) {
     (void)unused;
     for (HMIDIOUT armed = NULL;; Sleep(500)) {
@@ -308,8 +303,8 @@ static DWORD WINAPI rzx_arm_thread(LPVOID unused) {
         Sleep(5000);                    /* let rekordbox finish its own greeting */
         if (g_midi_out != out) continue;
         armed = out;
-        if (GetFileAttributesA("C:\\tmp\\rzx_no_handshake.txt") != INVALID_FILE_ATTRIBUTES) {
-            rzx_log("midi: handshake skipped (rzx_no_handshake.txt)");
+        if (!rzx_setting("handshake", 1)) {
+            rzx_log("midi: handshake skipped (rzx.ini)");
             continue;
         }
         static int started;

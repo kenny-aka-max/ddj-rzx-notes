@@ -3,7 +3,7 @@
 Checked on rekordbox 7.3.0 (and, for most of it, 7.2.20). `base` is the load
 address of `rekordbox.exe`, `*x` means "read the pointer at x", `i` is the deck
 0..3. Named values (`bpm`, `anlz`, ...) differ per version and live in
-`src/rzx_profile.h` or `C:\tmp\rzx_profile.txt`. Numbers written literally are
+`src/rzx_profile.h` or `rzx.ini` in the rekordbox folder. Numbers written literally are
 field offsets that have so far been **the same** on 7.2.20 and 7.3.0.
 
 ## Static chains (found by `rzx_find`)

@@ -2,14 +2,13 @@
  *
  * Static data addresses come from the built-in table below. Class vtables are
  * looked up by the class names rekordbox.exe keeps (MSVC RTTI), so they follow
- * an update by themselves. C:\tmp\rzx_profile.txt ("name=hex" lines, names as in
- * RZX_FIELDS) overrides either; what is in use goes to rzx_profile_used.txt.
+ * an update by themselves. "name=hex" lines in rzx.ini (names as in
+ * RZX_FIELDS) override either; what is in use is written to the log.
  * Field offsets inside objects are still in the code that reads them. */
 #pragma once
 #include <stddef.h>
+#include "rzx_files.h"
 
-#define RZX_PROFILE_FILE "C:\\tmp\\rzx_profile.txt"
-#define RZX_PROFILE_USED "C:\\tmp\\rzx_profile_used.txt"
 #define RZX_NONE 1                      /* vtable not found: matches no object */
 
 typedef struct {
@@ -56,7 +55,8 @@ static uintptr_t *rzx_field(RzxProfile *p, size_t at) { return (uintptr_t *)((ch
 
 /* Applies the override file; returns how many lines it took. */
 static int rzx_profile_file(RzxProfile *out) {
-    FILE *f = fopen(RZX_PROFILE_FILE, "r");
+    char path[MAX_PATH];
+    FILE *f = fopen(rzx_file(path, "rzx.ini"), "r");
     if (!f) return 0;
     char line[128], name[32];
     unsigned long long v;
@@ -114,10 +114,6 @@ static int rzx_find_classes(HANDLE p, uintptr_t base, RzxProfile *out) {
 static void rzx_profile_finish(HANDLE p, uintptr_t base, const char *version, int use_file, void (*log)(const char *, ...)) {
     int classes = rzx_find_classes(p, base, &g_prof), lines = use_file ? rzx_profile_file(&g_prof) : 0;
     if (log) log("profile %s: %d of %d classes by name, %d lines from file", version, classes, RZX_NCLASSES, lines);
-    FILE *f = fopen(RZX_PROFILE_USED, "w");
-    if (!f) return;
-    fprintf(f, "# base %s, %d of %d classes by name\n", version, classes, RZX_NCLASSES);
-    for (int i = 0; i < RZX_NFIELDS; i++)
-        fprintf(f, "%s=%llx\n", RZX_FIELDS[i].name, (unsigned long long)*rzx_field(&g_prof, RZX_FIELDS[i].at));
-    fclose(f);
+    for (int i = 0; log && i < RZX_NFIELDS; i++)
+        log("  %s=%llx", RZX_FIELDS[i].name, (unsigned long long)*rzx_field(&g_prof, RZX_FIELDS[i].at));
 }

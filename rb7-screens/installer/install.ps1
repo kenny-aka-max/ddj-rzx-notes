@@ -1,11 +1,26 @@
 # Installs or removes the DDJ-RZX screens (version.dll) for a rekordbox 7 version.
-param([string]$Root = "$env:ProgramFiles\rekordbox", [switch]$List)
+# -Install 'rekordbox 7.3.0' installs without asking (run as administrator).
+param([string]$Root = "$env:ProgramFiles\rekordbox", [switch]$List, [string]$Install)
 $ErrorActionPreference = 'Stop'
 $dll = Join-Path $PSScriptRoot 'version.dll'
-$marker = 'rzx_profile'    # text only our version.dll contains
+$files = 'rzx.ini', 'rzx.log', 'rzx_mapping.csv'    # kept beside version.dll
 
 function Test-Ours($path) {
-    [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($path)).Contains($marker)
+    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($path))
+    $text.Contains('rzx_mapping.csv') -or $text.Contains('rzx_profile')    # ours, new or old
+}
+function Install-Into($dir) {
+    $target = Join-Path $dir 'version.dll'
+    if ((Test-Path $target) -and -not (Test-Ours $target)) { Copy-Item $target "$target.before_rzx" -Force; Write-Host "Existing version.dll kept as $target.before_rzx" }
+    Copy-Item $dll $target -Force
+    $ini = Join-Path $dir 'rzx.ini'
+    if (-not (Test-Path $ini)) { Set-Content $ini -Encoding ascii -Value 'log=0', 'fps=60', 'needle_search=1', 'handshake=1' }
+    # rekordbox runs as an ordinary user: let it write these three files only
+    foreach ($f in $files) {
+        $p = Join-Path $dir $f
+        if (-not (Test-Path $p)) { New-Item -ItemType File $p | Out-Null }
+        & icacls.exe $p /grant '*S-1-5-32-545:(M)' | Out-Null
+    }
 }
 function Get-State($dir) {
     $p = Join-Path $dir 'version.dll'
@@ -25,6 +40,7 @@ for ($i = 0; $i -lt $known.Count; $i++) {
 $otherNo = $known.Count + 1
 Write-Host "  $otherNo. Other version (map it)"
 if ($List) { exit 0 }
+if ($Install) { Install-Into (Join-Path $Root $Install); Write-Host "Installed into $Install."; exit 0 }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
 if (-not $admin) {
@@ -64,14 +80,12 @@ try {
     } elseif ($what -eq 'i' -or $what -eq 'u') {
         while (Get-Process rekordbox -ErrorAction SilentlyContinue) { Read-Host 'Close rekordbox, then press Enter' }
         if ($what -eq 'i') {
-            if ((Test-Path $target) -and -not (Test-Ours $target)) { Copy-Item $target $backup -Force; Write-Host "Existing version.dll kept as $backup" }
-            Copy-Item $dll $target -Force
-            New-Item -ItemType Directory -Force C:\tmp | Out-Null
-            if (-not (Test-Path C:\tmp\rzx_touch_search.txt)) { New-Item -ItemType File C:\tmp\rzx_touch_search.txt | Out-Null }
+            Install-Into $version.FullName
             Write-Host 'Installed.'
             if ($other) { Write-Host 'Now run this again, choose Other version, then F.' }
         } elseif ((Test-Path $target) -and (Test-Ours $target)) {
             Remove-Item $target
+            foreach ($f in $files) { Remove-Item (Join-Path $version.FullName $f) -ErrorAction SilentlyContinue }
             if (Test-Path $backup) { Move-Item $backup $target }
             Write-Host 'Removed.'
         } else { Write-Host 'Our version.dll is not installed here.' }
