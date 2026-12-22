@@ -45,8 +45,8 @@ Close the emulator before using the real controller.
 |---|---|
 | 7.3.0 | data checked against rekordbox's window |
 | 7.2.20 | data checked from the running program, newest additions included; screens work on real hardware with an earlier build |
-| Not yet tried on hardware | the current layout's touch areas, screen buttons, Combo FX / Sampler Repeat output, vinyl badge |
-| Known gaps | Sampler Repeat beat axis not mapped; no deck video; controller utility settings not covered |
+| Not yet tried on hardware | the current layout's touch areas, screen buttons (including TIME MODE and AUTO CUE), Combo FX output, vinyl badge |
+| Known gaps | Sampler Repeat beat axis not mapped (its vertical axis still moves the colour FX); no deck video; controller utility settings not covered |
 
 ## Behaviour worth knowing
 - Everything of ours sits in the rekordbox folder beside `version.dll`:

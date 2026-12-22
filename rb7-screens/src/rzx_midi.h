@@ -119,6 +119,8 @@ static HMIDIOUT volatile g_midi_out = NULL;     /* rekordbox's own handle, share
 /* deck shown on the left / right screen, set by the controller's deck buttons */
 #define RZX_HAVE_SIDE_DECK
 static volatile LONG g_side_deck[2] = { 0, 1 };
+static volatile LONG g_flip_remain[4];   /* time display toggled by a tap or button */
+static volatile LONG g_flip_cue[4];      /* auto cue, the same way */
 static volatile LONG g_vinyl[4];         /* 0 = not told yet, 1 = vinyl mode, 2 = off */
 static volatile LONG g_pads[4];          /* pad mode per deck, 0 = hot cue, in note order */
 static volatile LONG g_view;             /* middle screen: bit 0 = four decks, bit 1 = vertical */
@@ -163,6 +165,12 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
             if (note == 0x77 || note == 0x78)
                 InterlockedExchange(&g_sview[side], g_sview[side] == note - 0x74 ? 0 : note - 0x74);
         }
+        /* TIME MODE, one channel per deck. rekordbox may save the change late. */
+        if (status >= 0x90 && status <= 0x93 && note == 0x76 && vel)
+            InterlockedExchange(&g_flip_remain[status & 3], !g_flip_remain[status & 3]);
+        /* AUTO CUE is TIME MODE held */
+        if (status >= 0x90 && status <= 0x93 && note == 0x5D && vel)
+            InterlockedExchange(&g_flip_cue[status & 3], !g_flip_cue[status & 3]);
         /* and around the middle one */
         if (status == 0x96 && vel) {
             if (note == 0x74) InterlockedExchange(&g_browse_at, 0);

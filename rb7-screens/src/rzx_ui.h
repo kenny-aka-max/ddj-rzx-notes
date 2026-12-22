@@ -396,8 +396,8 @@ static void ui_track_area(int i, int y0) {
         ui_text(82, y + 36, 18, W_REG, ST_GREY, AT_LEFT, 280, "Not Loaded");
     rzx_rect(372, y + 6, 1, 52, ST_EDGE);
     ui_text(386, y + 18, 11, W_SEMI, ST_GREY, AT_LEFT, 52, (d->remain ^ g_flip_remain[i]) ? "REMAIN" : "TIME");
-    ui_box(440, y + 8, 46, 15, d->auto_cue ? ST_RED : ST_EDGE);
-    ui_text(463, y + 19, 10, W_BOLD, d->auto_cue ? ST_RED : ST_GREY, AT_CENTER, 44, "A.CUE");
+    ui_box(440, y + 8, 46, 15, (d->auto_cue ^ g_flip_cue[i]) ? ST_RED : ST_EDGE);
+    ui_text(463, y + 19, 10, W_BOLD, (d->auto_cue ^ g_flip_cue[i]) ? ST_RED : ST_GREY, AT_CENTER, 44, "A.CUE");
     ui_time(d, 386, y + 58, 40, 26);
     ui_text(540, y + 18, 11, W_SEMI, ST_GREY, AT_LEFT, 56, "TEMPO");
     ui_box(598, y + 8, 30, 15, d->master_tempo ? ST_RED : ST_EDGE);

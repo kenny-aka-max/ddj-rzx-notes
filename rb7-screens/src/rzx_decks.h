@@ -48,8 +48,9 @@ typedef struct {
 } RzxDeck;
 
 static RzxDeck g_decks[4];
-static volatile LONG g_flip_remain[4];   /* time display toggled by a tap */
 #ifndef RZX_HAVE_SIDE_DECK
+static volatile LONG g_flip_remain[4];   /* time display toggled by a tap or button */
+static volatile LONG g_flip_cue[4];      /* auto cue, the same way */
 static volatile LONG g_browse_at;        /* tick of the last browse movement, 0 = none */
 static volatile LONG g_side_deck[2] = { 0, 1 };   /* deck shown on the left / right screen */
 static volatile LONG g_vinyl[4];         /* 0 = not told yet, 1 = vinyl mode, 2 = off */
@@ -301,14 +302,18 @@ static void rzx_read_settings(void) {
         g_decks[i].loop_size = id >= 3 && id <= 18 ? (float)(1 << (id - 3)) / 64 : 0;
         snprintf(key, sizeof(key), "name=\"AutoCueEnableDeck%d\" val=\"", i + 1);
         v = strstr(text, key);
-        g_decks[i].auto_cue = v && atoi(v + strlen(key)) != 0;
+        int cue = v && atoi(v + strlen(key)) != 0;
+        if (cue != g_decks[i].auto_cue) InterlockedExchange(&g_flip_cue[i], 0);
+        g_decks[i].auto_cue = cue;
         /* these two count players from 1 and from 0 respectively */
         snprintf(key, sizeof(key), "name=\"Player%d_Quantize\" val=\"", i + 1);
         v = strstr(text, key);
         g_decks[i].quantize_saved = v && atoi(v + strlen(key)) != 0;
         snprintf(key, sizeof(key), "name=\"Player%d_TimeMode\" val=\"", i);
         v = strstr(text, key);
-        g_decks[i].remain = v && atoi(v + strlen(key)) == 1;
+        int remain = v && atoi(v + strlen(key)) == 1;
+        if (remain != g_decks[i].remain) InterlockedExchange(&g_flip_remain[i], 0);
+        g_decks[i].remain = remain;
         snprintf(key, sizeof(key), "name=\"Player%d_MasterTempo\" val=\"", i);
         v = strstr(text, key);
         g_decks[i].master_tempo = v && atoi(v + strlen(key)) != 0;

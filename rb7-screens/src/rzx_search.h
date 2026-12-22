@@ -173,8 +173,10 @@ static void rzx_search_step(void) {
                 int vx = x * 16383 / 799, vy = (479 - y) * 16383 / 479;
                 vx = vx < 0 ? 0 : vx > 16383 ? 16383 : vx;
                 vy = vy < 0 ? 0 : vy > 16383 ? 16383 : vy;
-                rzx_to_rekordbox(0xB4 + side, 0x02, vx >> 7);
-                rzx_to_rekordbox(0xB4 + side, 0x22, vx & 127);
+                if (g_sview[side] == 3) {      /* SAMPLER REPEAT's X is beats: nothing to send yet */
+                    rzx_to_rekordbox(0xB4 + side, 0x02, vx >> 7);
+                    rzx_to_rekordbox(0xB4 + side, 0x22, vx & 127);
+                }
                 rzx_to_rekordbox(0xB6, 0x17 + deck, vy >> 7);
                 rzx_to_rekordbox(0xB6, 0x37 + deck, vy & 127);
                 xy_at[side] = GetTickCount();

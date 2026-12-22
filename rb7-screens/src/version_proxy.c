@@ -236,13 +236,17 @@ static DWORD WINAPI rzx_tcp_thread(LPVOID unused) {
             for (int i = 0; i < RZX_NUM_PORTS; i++) {
                 if (g_conns[i].connected) continue;
                 int port = RZX_PORTS[i];
+                /* a replugged controller may come back on another address */
+                device_ip.s_addr = (ULONG)InterlockedCompareExchange(&g_device_ip, 0, 0);
+                inet_ntop(AF_INET, &device_ip, ipstr, sizeof(ipstr));
                 int s = rzx_connect_port(port, device_ip);
                 if (s < 0) continue;
+                /* clear before the screen thread may write to the socket */
+                rzx_send_clear_video((SOCKET)s);
                 g_conns[i].sock = (SOCKET)s;
                 g_conns[i].port = port;
-                g_conns[i].connected = 1;
+                InterlockedExchange(&g_conns[i].connected, 1);
                 rzx_log("reconnected to %s:%d", ipstr, port);
-                rzx_send_clear_video((SOCKET)s);
             }
         }
         static LONG logged;
