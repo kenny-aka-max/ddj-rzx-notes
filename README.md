@@ -15,6 +15,27 @@ research projects for Pioneer DJ / AlphaTheta gear, such as
 [xdj-rx-tools](https://github.com/thomas-alrek/xdj-rx-tools) for the
 XDJ-RX.
 
+## New: the DDJ-RZX screens under rekordbox 7
+
+![Left, middle and right screens drawn from a running rekordbox 7, shown in the included emulator](docs/images/rb7-screens-emulator.png)
+
+rekordbox 7 does not drive this controller's screens. [`rb7-screens/`](rb7-screens/)
+does: waveforms for two or four decks, track browser, hot and memory cues, Pad
+FX and sampler names, BEAT FX and RELEASE FX, track details and touch.
+
+- **Download and install:** see [Releases](../../releases) and the
+  [install guide](rb7-screens/README.md#install). Built-in maps for rekordbox
+  7.3.0 and 7.2.20.
+- **Another rekordbox version:** [mapping guide](rb7-screens/docs/REMAPPING.md)
+  (written so an AI assistant can follow it) and
+  [data map](rb7-screens/docs/DATA-MAP.md).
+- **No controller:** the included emulator shows the screens on your PC.
+
+The current layout's touch areas and screen buttons have not yet been tried on
+hardware. It records the memory offsets and class names of rekordbox needed for
+interoperability, and includes no rekordbox or firmware files or code.
+Its code is [MIT-licensed](rb7-screens/LICENSE).
+
 ## Legal / safety notice
 
 - **This is not affiliated with, endorsed by, or sponsored by Pioneer
