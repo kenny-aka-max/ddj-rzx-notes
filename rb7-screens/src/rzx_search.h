@@ -1,7 +1,7 @@
 /* Needle search and waveform dragging from the side screens.
  *
  * rekordbox has a real needle search control (controllers with a touch strip),
- * which the DDJ-RZX mapping leaves out. install_needle.ps1 adds it, on codes the
+ * which the DDJ-RZX mapping leaves out. rzx_mapping.h adds it, on codes the
  * RZX does not use: note 9C+deck 0x5B = finger down, control BC+deck 0x5B (+0x20 for the
  * low half) = position, 14 bits of the whole track. Sent to rekordbox's own MIDI
  * input callback as if from the controller. Off unless
@@ -109,12 +109,18 @@ static void rzx_patch_import(const char *dll, const char *name, void *to, void *
     }
 }
 
+/* Beat FX ON lights, unit x slot: 0 = not told yet, 1 = on, 2 = off. */
+static volatile LONG g_beatfx[2][3];
+
 /* rekordbox lights the controller's VINYL buttons itself (note 0x3A, channel =
  * deck): the only place vinyl mode shows. */
 static MMRESULT (WINAPI *g_real_out_short)(HMIDIOUT, DWORD);
 static MMRESULT WINAPI rzx_hook_out_short(HMIDIOUT h, DWORD msg) {
     if (h == g_midi_out && (msg & 0xFC) == 0x90 && ((msg >> 8) & 0x7F) == 0x3A)
         InterlockedExchange(&g_vinyl[msg & 3], (msg >> 16 & 0x7F) ? 1 : 2);
+    unsigned note = (msg >> 8) & 0x7F;
+    if (h == g_midi_out && (msg & 0xFE) == 0x94 && note >= 0x47 && note <= 0x49)
+        InterlockedExchange(&g_beatfx[msg & 1][note - 0x47], (msg >> 16 & 0x7F) ? 1 : 2);
     return g_real_out_short(h, msg);
 }
 
@@ -131,6 +137,27 @@ static void rzx_hook_midi(void) {
 static void rzx_to_rekordbox(unsigned status, unsigned data1, unsigned data2) {
     RzxMidiCb cb = g_rb_midi_cb;
     if (cb) cb(g_rb_midi_in, MIM_DATA, g_rb_midi_inst, status | data1 << 8 | data2 << 16, g_stamp + (GetTickCount() - g_stamp_tick));
+}
+
+/* The depth knob does nothing on a unit that is off. While a finger is on
+ * COMBO FX, press the unit's first ON button if all three are known to be off,
+ * and press it again on lifting. The buttons toggle, so never on a guess. */
+static void rzx_beatfx_hold(int side, int want) {
+    static int ours[2];
+    static DWORD at[2];
+    if (want && !ours[side]) {
+        for (int k = 0; k < 3; k++)
+            if (g_beatfx[side][k] != 2) return;
+        ours[side] = 1;
+        at[side] = GetTickCount();
+    } else if (!want && ours[side]) {
+        ours[side] = 0;
+        /* switched off by hand meanwhile (the light may lag our own press) */
+        if (g_beatfx[side][0] == 2 && GetTickCount() - at[side] > 300) return;
+    } else return;
+    rzx_to_rekordbox(0x94 + side, 0x47, 0x7F);
+    rzx_to_rekordbox(0x94 + side, 0x47, 0);
+    rzx_log("beat fx %d: %s for the touch pad", side + 1, want ? "on" : "off");
 }
 
 /* Called from the deck loop, every few milliseconds, after the decks are read. */
@@ -164,6 +191,7 @@ static void rzx_search_step(void) {
         int down = g_touch_down[screen] && g_touch_fresh[screen];
         int x = (int)g_touch_x[screen], y = (int)g_touch_y[screen];
 
+        rzx_beatfx_hold(side, down && g_sview[side] == 3 && g_rb_midi_cb);
         if (g_sview[side] >= 3) {                       /* X/Y screen: two controls follow the finger */
             static DWORD xy_at[2];
             static int was[2];
@@ -175,7 +203,7 @@ static void rzx_search_step(void) {
                 if (!logged[side]++) rzx_log("xy touch: screen %d deck %d view %d, cb=%s", screen, deck,
                                               g_sview[side], g_rb_midi_cb ? "set" : "NULL (nothing will happen)");
                 if (g_rb_midi_cb) {
-                    if (g_sview[side] == 3) {      /* SAMPLER REPEAT's X is beats: nothing to send yet */
+                    if (g_sview[side] == 3) {      /* COMBO FX only: SAMPLER REPEAT's X is beats */
                         rzx_to_rekordbox(0xB4 + side, 0x02, vx >> 7);
                         rzx_to_rekordbox(0xB4 + side, 0x22, vx & 127);
                     }

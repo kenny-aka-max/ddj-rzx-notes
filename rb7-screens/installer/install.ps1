@@ -21,10 +21,6 @@ function Install-Into($dir) {
         if (-not (Test-Path $p)) { New-Item -ItemType File $p | Out-Null }
         & icacls.exe $p /grant '*S-1-5-32-545:(M)' | Out-Null
     }
-    $mapping = Join-Path $dir 'MidiMappings\DDJ-RZX.midi.csv'
-    if (Test-Path $mapping) {
-        & (Join-Path $PSScriptRoot 'install_needle.ps1') -File $mapping | ForEach-Object { Write-Host "  $_" }
-    }
 }
 function Get-State($dir) {
     $p = Join-Path $dir 'version.dll'

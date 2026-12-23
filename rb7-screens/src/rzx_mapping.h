@@ -5,7 +5,7 @@
 
 static wchar_t g_map_copy[MAX_PATH];     /* rzx_mapping.csv beside rekordbox.exe */
 static const char RZX_MAP_LINES[] =
-    "\r\nNeedleSearch,NeedleSearch,Value,BC5B,0,1,2,3,,,,,,Max=16383,Needle Search slide\r\n"
+    "\r\nNeedleSearch,NeedleSearch,KnobSliderHiRes,BC5B,0,1,2,3,,,,,,Fast,Needle Search slide\r\n"
     "#,NeedleSearch+Touch,Button,9C5B,0,1,2,3,,,,,,,Needle Search touch\r\n";
 
 typedef HANDLE (WINAPI *RzxCreateFileFn)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);

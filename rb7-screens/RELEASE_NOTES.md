@@ -27,16 +27,12 @@ installer there, tends to break `rzx.ini`/`rzx.log`/`rzx_mapping.csv`'s write
 permission in the copy, so settings changes and logging can silently stop
 working — see the README.
 
-Update 4: first confirmation on real hardware. Combo FX and Sampler Repeat's
-vertical touch axis (Sound Color FX level) works, once an effect type is
-picked with the controller's own selector — the touch pad only adjusts it,
-it does not pick one. Needle search sends the right messages (confirmed in
-the log) but rekordbox never seeks; traced to the two lines
-`install_needle.ps1` adds to the mapping being typed `Value` when every
-other 14-bit control in rekordbox's mapping uses `KnobSliderHiRes` with a
-matching low-byte row. See the README's Status table for the full picture.
+Update 4: first confirmation on real hardware. Needle search works (the line
+added to rekordbox's mapping copy was typed `Value`; it is `KnobSliderHiRes`,
+like rekordbox's other 14-bit controls), and so does the vertical axis of Combo
+FX and Sampler Repeat (Sound Color FX level).
 
-Update 5: fixed `install_needle.ps1` (now `KnobSliderHiRes`, matching
-rekordbox's own 14-bit controls) and `install.bat` now runs it automatically
-- if you installed before this update, run it again to fix an existing wrong
-mapping line in place. Not yet confirmed on hardware.
+Update 5: a dropped screen no longer freezes the deck updates for 3 seconds at
+each reconnect attempt, and dragging on Combo FX switches the Beat FX unit on
+while the finger is down, so the sideways axis has an effect to act on. Both
+are not yet tried on hardware.

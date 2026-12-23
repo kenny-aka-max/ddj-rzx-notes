@@ -45,9 +45,9 @@ Close the emulator before using the real controller.
 |---|---|
 | 7.3.0 | data checked against rekordbox's window |
 | 7.2.20 | data checked from the running program, newest additions included; screens work on real hardware with an earlier build |
-| Confirmed working on real hardware | Combo FX and Sampler Repeat's vertical touch axis (Sound Color FX level) — once an effect type (Space/Dub Echo/Crush/Sweep) is picked with the controller's own selector; the touch pad only adjusts it, same as the real screen |
-| Not yet tried on hardware | needle search after the mapping fix below, screen buttons (including TIME MODE and AUTO CUE), vinyl badge |
-| Known gaps | needle search sent correctly (confirmed in the log) but rekordbox never seeked — traced to the two lines `install_needle.ps1` adds to its mapping being typed `Value` instead of `KnobSliderHiRes` (every other 14-bit control in rekordbox's own mapping uses that type, with the low byte on CC+0x20); fixed in `install_needle.ps1`, now run automatically by `install.bat`, but not yet confirmed working on hardware. Combo FX/Sampler Repeat's horizontal axis (Beat FX Level) sends to the separate Beat FX unit's depth knob and does nothing until that unit is turned on and assigned — expected, not a bug, but untested whether it then works. Sampler Repeat's own beat axis is not mapped at all (nothing is sent). No deck video; controller utility settings not covered |
+| Confirmed working on real hardware | needle search; the vertical touch axis of Combo FX and Sampler Repeat (Sound Color FX level), once an effect type is picked with the controller's selector |
+| Not yet tried on hardware | Combo FX sideways drag (Beat FX depth, with the unit switched on by the touch), the faster reconnect, screen buttons (including TIME MODE and AUTO CUE), vinyl badge |
+| Known gaps | Sampler Repeat's sideways (beats) axis sends nothing; touching does not pick a Sound Color FX type; no deck video; controller utility settings not covered |
 
 ## Behaviour worth knowing
 - Everything of ours sits in the rekordbox folder beside `version.dll`:
@@ -70,6 +70,10 @@ Close the emulator before using the real controller.
       (name=hex lines)   addresses for a version that is not built in
 - rekordbox is handed a copy of its DDJ-RZX MIDI mapping with two needle search
   lines added; the file in Program Files is not changed.
+- While a finger is on Combo FX, the first Beat FX of that side's unit (left
+  FX1, right FX2) is switched on if all three are off, and off again on lifting.
+  It relies on rekordbox's button lights, so until rekordbox has reported them
+  nothing is switched.
 - It shares rekordbox's MIDI connection and never opens the ports itself.
 - Some users have seen rekordbox stutter; on the test machine this also
   happened without the DLL.

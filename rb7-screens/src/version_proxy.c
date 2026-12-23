@@ -186,6 +186,33 @@ static DWORD WINAPI rzx_screen_thread(LPVOID arg) {
  * below. This replaces the placeholder thread with the actual
  * protocol: only runs/does anything if a real DDJ-RZX ever sends a
  * discovery beacon - harmless no-op otherwise. */
+/* Reconnects dropped ports every ~5 s (power cycle, cable pulled). On its own
+ * thread: each dead port costs a 1 s connect timeout, which froze the decks. */
+static DWORD WINAPI rzx_reconnect_thread(LPVOID unused) {
+    (void)unused;
+    for (;;) {
+        Sleep(5000);
+        for (int i = 0; i < RZX_NUM_PORTS; i++) {
+            if (g_conns[i].connected) continue;
+            int port = RZX_PORTS[i];
+            /* a replugged controller may come back on another address */
+            struct in_addr ip;
+            ip.s_addr = (ULONG)InterlockedCompareExchange(&g_device_ip, 0, 0);
+            int s = rzx_connect_port(port, ip);
+            if (s < 0) continue;
+            /* clear before the screen thread may write to the socket */
+            rzx_send_clear_video((SOCKET)s);
+            g_conns[i].sock = (SOCKET)s;
+            g_conns[i].port = port;
+            InterlockedExchange(&g_conns[i].connected, 1);
+            char ipstr[64];
+            inet_ntop(AF_INET, &ip, ipstr, sizeof(ipstr));
+            rzx_log("reconnected to %s:%d", ipstr, port);
+        }
+    }
+    return 0;
+}
+
 static DWORD WINAPI rzx_tcp_thread(LPVOID unused) {
     (void)unused;
     WaitForSingleObject(g_discovery_event, INFINITE);
@@ -225,30 +252,8 @@ static DWORD WINAPI rzx_tcp_thread(LPVOID unused) {
             CreateThread(NULL, 0, rzx_screen_thread, &g_conns[i], 0, NULL);
     }
 
-    DWORD last_reconnect_attempt = GetTickCount();
+    CreateThread(NULL, 0, rzx_reconnect_thread, NULL, 0, NULL);
     for (;;) {
-        /* Reconnect any dropped port every ~5s (device power-cycled, cable
-         * unplugged, etc.) instead of leaving it dead for the rest of the
-         * session - this never ran before, so any real-world drop was
-         * permanent until rekordbox itself was restarted. */
-        if (GetTickCount() - last_reconnect_attempt > 5000) {
-            last_reconnect_attempt = GetTickCount();
-            for (int i = 0; i < RZX_NUM_PORTS; i++) {
-                if (g_conns[i].connected) continue;
-                int port = RZX_PORTS[i];
-                /* a replugged controller may come back on another address */
-                device_ip.s_addr = (ULONG)InterlockedCompareExchange(&g_device_ip, 0, 0);
-                inet_ntop(AF_INET, &device_ip, ipstr, sizeof(ipstr));
-                int s = rzx_connect_port(port, device_ip);
-                if (s < 0) continue;
-                /* clear before the screen thread may write to the socket */
-                rzx_send_clear_video((SOCKET)s);
-                g_conns[i].sock = (SOCKET)s;
-                g_conns[i].port = port;
-                InterlockedExchange(&g_conns[i].connected, 1);
-                rzx_log("reconnected to %s:%d", ipstr, port);
-            }
-        }
         static LONG logged;
         for (; logged < g_midi_seen_n && logged < 1500; logged++) {
             DWORD m = g_midi_seen[logged & 63];

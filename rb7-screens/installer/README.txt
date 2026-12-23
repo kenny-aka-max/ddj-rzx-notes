@@ -12,10 +12,6 @@ Other version:
   4. Restart rekordbox.
 
 
-Needle search: install.bat already fixes rekordbox's own MIDI mapping file
-for you (adds it, or fixes it if it was added wrong before). Run install.bat
-again if you installed before this fix.
-
 Remove: install.bat, choose U.
 
 No controller? Try the screens in a window:
