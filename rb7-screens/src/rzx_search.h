@@ -157,8 +157,6 @@ static void rzx_search_step(void) {
         enabled = now;
         checked = GetTickCount();
     }
-    if (!enabled) return;
-
     for (int side = 0; side < 2; side++) {
         int screen = side * 2, deck = (int)g_side_deck[side];
         const RzxDeck *d = &g_decks[deck];
@@ -169,16 +167,21 @@ static void rzx_search_step(void) {
         if (g_sview[side] >= 3) {                       /* X/Y screen: two controls follow the finger */
             static DWORD xy_at[2];
             static int was[2];
-            if (down && g_rb_midi_cb && GetTickCount() - xy_at[side] >= 30) {
+            if (down && GetTickCount() - xy_at[side] >= 30) {
                 int vx = x * 16383 / 799, vy = (479 - y) * 16383 / 479;
                 vx = vx < 0 ? 0 : vx > 16383 ? 16383 : vx;
                 vy = vy < 0 ? 0 : vy > 16383 ? 16383 : vy;
-                if (g_sview[side] == 3) {      /* SAMPLER REPEAT's X is beats: nothing to send yet */
-                    rzx_to_rekordbox(0xB4 + side, 0x02, vx >> 7);
-                    rzx_to_rekordbox(0xB4 + side, 0x22, vx & 127);
+                static int logged[2];
+                if (!logged[side]++) rzx_log("xy touch: screen %d deck %d view %d, cb=%s", screen, deck,
+                                              g_sview[side], g_rb_midi_cb ? "set" : "NULL (nothing will happen)");
+                if (g_rb_midi_cb) {
+                    if (g_sview[side] == 3) {      /* SAMPLER REPEAT's X is beats: nothing to send yet */
+                        rzx_to_rekordbox(0xB4 + side, 0x02, vx >> 7);
+                        rzx_to_rekordbox(0xB4 + side, 0x22, vx & 127);
+                    }
+                    rzx_to_rekordbox(0xB6, 0x17 + deck, vy >> 7);
+                    rzx_to_rekordbox(0xB6, 0x37 + deck, vy & 127);
                 }
-                rzx_to_rekordbox(0xB6, 0x17 + deck, vy >> 7);
-                rzx_to_rekordbox(0xB6, 0x37 + deck, vy & 127);
                 xy_at[side] = GetTickCount();
                 was[side] = deck + 1;
             }
@@ -191,6 +194,8 @@ static void rzx_search_step(void) {
             g_xy_on[side] = down;
             continue;
         }
+
+        if (!enabled) continue;         /* needle search only, from here down */
 
         if (!down) {
             if (s[side].held) {
@@ -217,7 +222,7 @@ static void rzx_search_step(void) {
         }
         double target;
         if (s[side].zone == 2) target = (x - 98) / 612.0 * length;
-        else if (s[side].zone == 1 && (s[side].held || abs(x - (int)s[side].x0) > 6))
+        else if (s[side].zone == 3 && (s[side].held || abs(x - (int)s[side].x0) > 6))
             target = s[side].start - (x - s[side].x0) * RZX_ZOOM[g_zoom] / 150.0;      /* drag the waveform */
         else continue;
 

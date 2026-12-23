@@ -53,6 +53,13 @@ Close the emulator before using the real controller.
   `rzx.ini`, `rzx.log`, `rzx_mapping.csv`. The installer creates them and lets
   ordinary users write to those three files (rekordbox cannot create files in
   Program Files), so install with `install.bat` rather than copying the DLL.
+  **If you move a whole already-installed rekordbox folder to another PC (a
+  plain copy, not through the installer), those three files usually lose that
+  write permission in the copy** — `rzx.log` then won't appear or update even
+  with `log=1`, and settings changes may silently not take. Re-run
+  `install.ps1` as administrator on the new PC, pointed at that rekordbox
+  version, to fix it (it re-grants the permission whether or not the files
+  already exist).
 - `rzx.ini` (read when rekordbox starts):
 
       log=0              1 = write rzx.log (includes track titles and paths)
