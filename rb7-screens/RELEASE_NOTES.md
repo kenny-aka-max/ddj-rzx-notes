@@ -25,4 +25,14 @@ they might not be having an effect. Also: moving an already-installed
 rekordbox folder to another PC with a plain copy, instead of running the
 installer there, tends to break `rzx.ini`/`rzx.log`/`rzx_mapping.csv`'s write
 permission in the copy, so settings changes and logging can silently stop
-working — see the README. Still not confirmed working on real hardware.
+working — see the README.
+
+Update 4: first confirmation on real hardware. Combo FX and Sampler Repeat's
+vertical touch axis (Sound Color FX level) works, once an effect type is
+picked with the controller's own selector — the touch pad only adjusts it,
+it does not pick one. Needle search sends the right messages (confirmed in
+the log) but rekordbox never seeks; the two lines `install_needle.ps1` adds
+to the mapping are typed `Value` when every other 14-bit control in
+rekordbox's mapping uses `KnobSliderHiRes` with a matching low-byte row —
+likely the cause, not yet fixed. See the README's Status table for the full
+picture.

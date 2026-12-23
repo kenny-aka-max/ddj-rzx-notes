@@ -45,8 +45,9 @@ Close the emulator before using the real controller.
 |---|---|
 | 7.3.0 | data checked against rekordbox's window |
 | 7.2.20 | data checked from the running program, newest additions included; screens work on real hardware with an earlier build |
-| Not yet tried on hardware | the current layout's touch areas, screen buttons (including TIME MODE and AUTO CUE), Combo FX output, vinyl badge |
-| Known gaps | Sampler Repeat beat axis not mapped (its vertical axis still moves the colour FX); no deck video; controller utility settings not covered |
+| Confirmed working on real hardware | Combo FX and Sampler Repeat's vertical touch axis (Sound Color FX level) — once an effect type (Space/Dub Echo/Crush/Sweep) is picked with the controller's own selector; the touch pad only adjusts it, same as the real screen |
+| Not yet tried on hardware | screen buttons (including TIME MODE and AUTO CUE), vinyl badge |
+| Known gaps | needle search sends correctly (confirmed in the log) but rekordbox does not seek — the two lines `install_needle.ps1` adds to the mapping are typed `Value`, while every other 14-bit control in rekordbox's own mapping is typed `KnobSliderHiRes` with a matching low-byte row; this is probably why, but it is not fixed yet. Combo FX/Sampler Repeat's horizontal axis (Beat FX Level) sends to the separate Beat FX unit's depth knob and does nothing until that unit is turned on and assigned — expected, not a bug, but untested whether it then works. Sampler Repeat's own beat axis is not mapped at all (nothing is sent). No deck video; controller utility settings not covered |
 
 ## Behaviour worth knowing
 - Everything of ours sits in the rekordbox folder beside `version.dll`:
