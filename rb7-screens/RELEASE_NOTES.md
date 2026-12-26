@@ -40,3 +40,17 @@ are not yet tried on hardware.
 Update 6: a user reported it working on Windows 10 (developed and tested by
 the author on Windows 11). The screens themselves run at 60fps on real
 hardware.
+
+Update 7: confirmed on real hardware on rekordbox 7.3.0. Needle search and
+the Combo FX / Sampler Repeat vertical touch axis both work (the latter only
+once a Sound Color FX type is selected, as designed). The TIME MODE screen
+button works; AUTO CUE and the MT (Master Tempo) screen buttons do not do
+anything yet.
+
+Update 8: Beat FX and Release FX can be picked on the touch screens, listed in
+rekordbox's own order, in pages. Combo FX HOLD works and lifting restores the
+knobs. The setup menu picks the Sound Color FX, and the controller's SINGLE and
+MULTI buttons switch the color FX bar. SINGLE and MULTI light up and open their SOUND COLOR FX SETTING screens, and
+the Combo FX and Sampler Repeat buttons light too. Checked on real hardware with
+7.3.0 and 7.2.20.
+Run `install.bat` again to upgrade (it updates the MIDI mapping).

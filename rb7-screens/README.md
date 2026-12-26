@@ -43,12 +43,11 @@ Close the emulator before using the real controller.
 ## Status
 | | |
 |---|---|
-| 7.3.0 | data checked against rekordbox's window |
+| 7.3.0 | data checked against rekordbox's window; confirmed working on real hardware |
 | 7.2.20 | data checked from the running program, newest additions included; screens work on real hardware with an earlier build |
-| Confirmed working on real hardware | needle search; the vertical touch axis of Combo FX and Sampler Repeat (Sound Color FX level), once an effect type is picked with the controller's selector; the screens themselves, running at 60fps |
+| Confirmed working on real hardware (7.3.0 and 7.2.20) | needle search; Beat FX picking on all three slots; Release FX picking; Combo FX HOLD, knob return and setup menu; Sound Color FX SINGLE and MULTI buttons, their lamps and setting screens; the COLOR screen button; the controller's physical TIME MODE button, which changes both time mode and auto cue (hold); screens at 60fps |
 | Tested OS | Windows 11 (by the author); reported working on Windows 10 by a user |
-| Not yet tried on hardware | Combo FX sideways drag (Beat FX depth, with the unit switched on by the touch), the faster reconnect, screen buttons (including TIME MODE and AUTO CUE), vinyl badge |
-| Known gaps | Sampler Repeat's sideways (beats) axis sends nothing; touching does not pick a Sound Color FX type; no deck video; controller utility settings not covered |
+| Known gaps | Sampler Repeat's sideways (beats) axis sends nothing; Sound Color FX names on the setup menu are fixed; the Multi setting screen has no ON/OFF row; effects cannot be reassigned to the six Single mode buttons; no deck video; controller utility settings not covered; the on-screen AUTO CUE and MT (Master Tempo) buttons do nothing on hardware (use the physical button for auto cue) |
 
 ## Behaviour worth knowing
 - Everything of ours sits in the rekordbox folder beside `version.dll`:
@@ -69,8 +68,18 @@ Close the emulator before using the real controller.
       needle_search=1    0 = off
       handshake=1        0 = leave the controller's MIDI output to rekordbox
       (name=hex lines)   addresses for a version that is not built in
-- rekordbox is handed a copy of its DDJ-RZX MIDI mapping with two needle search
-  lines added; the file in Program Files is not changed.
+- The installer adds lines to rekordbox's `MidiMappings\DDJ-RZX.midi.csv`
+  (needle search and effect selection) and keeps the original as `.bak`;
+  uninstalling puts it back.
+- Picking a Beat FX for slots 2 and 3, and the SINGLE/MULTI buttons, have no
+  MIDI control, so the DLL calls rekordbox's own code for them. It looks for
+  that code by pattern at start-up; if it is not found, the effect picker steps
+  through the list instead and SINGLE/MULTI do nothing.
+- SINGLE and MULTI open a SOUND COLOR FX SETTING screen on the middle display;
+  the same button or CLOSE shuts it. Touching Combo FX or Sampler Repeat puts
+  the color FX bar in Single mode and switches an effect on if none is.
+- Combo FX: lifting the finger puts both knobs back and switches the effect off.
+  With HOLD on they stay until HOLD is tapped again or RELEASE FX is used.
 - While a finger is on Combo FX, the first Beat FX of that side's unit (left
   FX1, right FX2) is switched on if all three are off, and off again on lifting.
   It relies on rekordbox's button lights, so until rekordbox has reported them

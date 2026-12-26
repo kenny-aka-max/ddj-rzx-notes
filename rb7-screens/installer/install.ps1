@@ -21,6 +21,45 @@ function Install-Into($dir) {
         if (-not (Test-Path $p)) { New-Item -ItemType File $p | Out-Null }
         & icacls.exe $p /grant '*S-1-5-32-545:(M)' | Out-Null
     }
+    # Needle search: rekordbox caches its compiled mapping keyed to this file's
+    # own path/time, so a redirected copy (what the DLL tries at runtime) is
+    # silently ignored. The two lines must be in the real file, added here
+    # while we have admin rights (rekordbox itself never gets them).
+    $map = Join-Path $dir 'MidiMappings\DDJ-RZX.midi.csv'
+    if (Test-Path $map) {
+        $text = [IO.File]::ReadAllText($map)
+        if ($text -notmatch 'NeedleSearch,NeedleSearch,KnobSliderHiRes') {
+            if (-not (Test-Path "$map.bak")) { Copy-Item $map "$map.bak" }
+            if ($text -match 'NeedleSearch,NeedleSearch,') {
+                $text = $text -replace 'NeedleSearch,NeedleSearch,[^\r\n]*', 'NeedleSearch,NeedleSearch,KnobSliderHiRes,BC5B,0,1,2,3,,,,,,Fast,Needle Search slide'
+            } else {
+                if (-not $text.EndsWith("`n")) { $text += "`r`n" }
+                $text += "NeedleSearch,NeedleSearch,KnobSliderHiRes,BC5B,0,1,2,3,,,,,,Fast,Needle Search slide`r`n"
+                $text += "#,NeedleSearch+Touch,Button,9C5B,0,1,2,3,,,,,,,Needle Search touch`r`n"
+            }
+            [IO.File]::WriteAllText($map, $text, (New-Object Text.UTF8Encoding($false)))
+            Write-Host "Needle search added to $map"
+        }
+        # Effect pickers: rekordbox's own per-effect controls, which the stock
+        # RZX mapping leaves out. CC BA 40.. = 0x40 + effect (slot 1 only; rekordbox has no others), BA 00 = RELEASE FX type.
+        $text = [IO.File]::ReadAllText($map)
+        if ($text -notmatch 'FX1-1Select\.PITCHECHO,') {
+            # drop lines an earlier test version added
+            $text = $text -replace '(?m)^(FX1-\d(Select|On)\.|FX1-1Select,Browse\+FX1-1,Rotary,BA30|FX1ReleaseFXType,FX1ReleaseFx,Rotary,BA00)[^\n]*\n', ''
+            if (-not (Test-Path "$map.bak")) { Copy-Item $map "$map.bak" }
+            if (-not $text.EndsWith("`n")) { $text += "`r`n" }
+            # in rekordbox's own order, as RZX_FX_NAMES in rzx_fx.h
+            $fx = ('DELAY ECHO SPIRAL REVERB REVDELAY MTDELAY UPECHO DOWNECHO TRANS PAN FILTER FLANGER PHASER ' +
+                   'SLIPROLL ROLL REVROLL ROBOT PITCH ENIGMAJET MOBIUSSAW MOBIUSTRI LOWCUTECHO PINGPONG HELIX ' +
+                   'VINYLBRAKE STRETCH BPFECHO NOISE SPIRALUP REVERBUP HPFECHO LPFECHO CRUSHECHO SPIRALDOWN REVERBDOWN PITCHECHO') -split ' '
+            foreach ($i in 0..($fx.Count - 1)) {
+                $text += "FX1-1Select.$($fx[$i]),$($fx[$i]),Button,BA$('{0:X2}' -f (0x40 + $i)),,,,,,,,,,,FX select`r`n"
+            }
+            $text += "FX1ReleaseFXType,FX1ReleaseFx,Rotary,BA00,,,,,,,,,,,Select FX1 RELEASE FX type`r`n"
+            [IO.File]::WriteAllText($map, $text, (New-Object Text.UTF8Encoding($false)))
+            Write-Host "Effect select controls added to $map"
+        }
+    }
 }
 function Get-State($dir) {
     $p = Join-Path $dir 'version.dll'
@@ -85,6 +124,8 @@ try {
             if ($other) { Write-Host 'Now run this again, choose Other version, then F.' }
         } elseif ((Test-Path $target) -and (Test-Ours $target)) {
             Remove-Item $target
+            $map = Join-Path $version.FullName 'MidiMappings\DDJ-RZX.midi.csv'
+            if (Test-Path "$map.bak") { Move-Item "$map.bak" $map -Force }    # the mapping as it was
             foreach ($f in $files) { Remove-Item (Join-Path $version.FullName $f) -ErrorAction SilentlyContinue }
             if (Test-Path $backup) { Move-Item $backup $target }
             Write-Host 'Removed.'

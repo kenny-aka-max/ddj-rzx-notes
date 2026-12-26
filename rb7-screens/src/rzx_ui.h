@@ -351,10 +351,17 @@ static void ui_tempo_text(const RzxDeck *d, char *s, size_t cap) {
 #define ST_RED  0xE0362C
 #define ST_ORANGE 0xFF8A1E
 
-static const char *UI_FX[14] = {"DELAY", "ECHO", "FLANGER", "SPIRAL", "PITCH", "REVERB", "ROLL",
-                                "TRANS", "PING PONG", "FILTER", "PHASER", "SLIP ROLL", "VINYL BRAKE", "HELIX"};
+#define UI_FX RZX_FX_NAMES
 static volatile LONG g_fxlist[2];          /* open effect list: slot + 1 */
-static const int UI_FXLIST[14] = { 0, 1, 8, 3, 5, 7, 9, 2, 10, 4, 11, 6, 12, 13 };
+/* RELEASE FX names, from the real controller; the note used to cycle it
+ * (0x94+0x66, following FX1/FX2/FX3's 0x63/64/65 pattern) is a guess, not
+ * confirmed against real hardware. */
+static const char *UI_RELEASE[3] = {"VINYL BRAKE", "ECHO", "BACK SPIN"};
+/* Sound Color FX types shown on the Combo FX / Sampler Repeat setup menu.
+ * Display only: we have no way to read or set which one is live. */
+static volatile LONG g_cfx[6];
+static volatile LONG g_cfx_last = 5;     /* the last one seen on; FILTER to start */
+static const char *UI_CFX[6] = {"SPACE", "DUB ECHO", "CRUSH", "JET", "PITCH", "FILTER"};
 static volatile LONG g_xy_x[2], g_xy_y[2], g_xy_on[2];   /* finger on an X/Y screen */
 
 static void ui_button(int x, int y, int w, int h, const char *label, int size, uint32_t c, uint32_t edge, uint32_t fill) {
@@ -384,20 +391,34 @@ static void ui_number(int i, int x, int y) {
 }
 
 /* The TRACK area: 190 pixels from y0. */
-static void ui_track_area(int i, int y0) {
+/* art=1 for the stacked two-deck view: a small art thumbnail (deck number
+ * badged in its corner) and a KEY readout, matching the real hardware. */
+static void ui_track_area_ex(int i, int y0, int art) {
     const RzxDeck *d = &g_decks[i];
     char s[48];
     int y = y0;
-    ui_number(i, 8, y + 4);
-    if (d->loaded) {
-        ui_text(82, y + 24, 18, W_REG, UI_WHITE, AT_LEFT, 280, d->title);
-        ui_text(82, y + 48, 15, W_REG, ST_GREY, AT_LEFT, 280, d->artist);
+    if (art) {
+        if (d->loaded && d->art[0]) ui_art(i, d->art, 8, y + 4, 56, 56);
+        else ui_box(8, y + 4, 56, 56, ST_EDGE);
+        rzx_rect(8, y + 4, 56, 14, UI_DECK[i]);
+        snprintf(s, sizeof(s), "%d", i + 1);
+        ui_text(36, y + 15, 10, W_BOLD, 0x000000, AT_CENTER, 52, s);
     } else
-        ui_text(82, y + 36, 18, W_REG, ST_GREY, AT_LEFT, 280, "Not Loaded");
+        ui_number(i, 8, y + 4);
+    int tx = art ? 76 : 82;
+    if (d->loaded) {
+        ui_text(tx, y + 24, 18, W_REG, UI_WHITE, AT_LEFT, art ? 286 : 280, d->title);
+        ui_text(tx, y + 48, 15, W_REG, ST_GREY, AT_LEFT, art ? 286 : 280, d->artist);
+    } else
+        ui_text(tx, y + 36, 18, W_REG, ST_GREY, AT_LEFT, art ? 286 : 280, "Not Loaded");
     rzx_rect(372, y + 6, 1, 52, ST_EDGE);
     ui_text(386, y + 18, 11, W_SEMI, ST_GREY, AT_LEFT, 52, (d->remain ^ g_flip_remain[i]) ? "REMAIN" : "TIME");
     ui_box(440, y + 8, 46, 15, (d->auto_cue ^ g_flip_cue[i]) ? ST_RED : ST_EDGE);
     ui_text(463, y + 19, 10, W_BOLD, (d->auto_cue ^ g_flip_cue[i]) ? ST_RED : ST_GREY, AT_CENTER, 44, "A.CUE");
+    if (art) {
+        ui_text(493, y + 18, 10, W_SEMI, ST_GREY, AT_LEFT, 44, "KEY");
+        ui_text(493, y + 36, 14, W_REG, UI_WHITE, AT_LEFT, 44, d->loaded && d->key[0] ? d->key : "--");
+    }
     ui_time(d, 386, y + 58, 40, 26);
     ui_text(540, y + 18, 11, W_SEMI, ST_GREY, AT_LEFT, 56, "TEMPO");
     ui_box(598, y + 8, 30, 15, d->master_tempo ? ST_RED : ST_EDGE);
@@ -438,6 +459,8 @@ static void ui_track_area(int i, int y0) {
     if (g_vinyl[i] == 1) ui_button(722, y + 166, 68, 20, "VINYL", 11, UI_WHITE, ST_EDGE, ST_FILL);
 }
 
+static void ui_track_area(int i, int y0) { ui_track_area_ex(i, y0, 0); }
+
 /* The FX area: BEAT FX slots and RELEASE FX. */
 static void ui_fx_area(int side) {
     static const int X[4] = {8, 202, 396, 622}, Wd[4] = {188, 188, 188, 170};
@@ -445,7 +468,7 @@ static void ui_fx_area(int side) {
     double bpm = 0;
     for (int i = 0; i < 4; i++)
         if (g_decks[i].loaded && (g_fx.channel == 996 + 2 * i || (g_fx.channel == 1014 && g_decks[i].master))) bpm = g_decks[i].bpm;
-    snprintf(top[0], sizeof(top[0]), "BEAT FX  MULTI");
+    snprintf(top[0], sizeof(top[0]), "BEAT FX  %s", g_fx.found && g_fx.single ? "SINGLE" : "MULTI");
     if (bpm > 0) snprintf(top[1], sizeof(top[1]), "BPM  %.1f", bpm);
     else snprintf(top[1], sizeof(top[1]), "BPM  AUTO");
     snprintf(top[2], sizeof(top[2]), "BEATS : %s", g_fx.found ? g_fx.slot[0].beat : "--");
@@ -462,17 +485,47 @@ static void ui_fx_area(int side) {
     rzx_rect(0, 70, 800, 2, ST_EDGE);
 }
 
+/* Pages of 5 x 4, as on the RZX's own BEAT FX SELECT screen. */
+static volatile LONG g_fxpage[2];
+static int rzx_fx_pages(void) { return g_nlisted > 20 ? (g_nlisted + 19) / 20 : 1; }
+
+/* A full screen page, like the real BEAT FX SELECT menu, not a dropdown. */
 static void ui_fx_list(int side) {
     int open = g_fxlist[side];
     if (!open) return;
-    static const int X[3] = {8, 202, 396};
-    int x = X[open - 1];
-    rzx_rect(x, 64, 188, 14 * 28 + 4, 0x14171C);
-    ui_box(x, 64, 188, 14 * 28 + 4, ST_GREY);
-    for (int k = 0; k < 14; k++) {
-        if (g_fx.found && g_fx.slot[open - 1].effect == UI_FXLIST[k]) rzx_rect(x + 2, 66 + k * 28, 184, 28, 0x2A4F8A);
-        ui_text(x + 14, 86 + k * 28, 15, W_SEMI, UI_WHITE, AT_LEFT, 160, UI_FX[UI_FXLIST[k]]);
+    static const char *SLOT[3] = {"FX1", "FX2", "FX3"};
+    char title[24];
+    snprintf(title, sizeof(title), "BEAT FX SELECT  \xe2\x80\x93  %s", SLOT[open - 1]);
+    rzx_rect(0, 64, 800, 416, 0x101113);
+    ui_text(400, 88, 14, W_SEMI, UI_WHITE, AT_CENTER, 760, title);
+    /* rekordbox's order, read along the rows */
+    int page = g_fxpage[side], pages = rzx_fx_pages();
+    for (int k = 0; k < 20; k++) {
+        int x = 8 + k % 5 * 146, y = 100 + k / 5 * 78, fx = rzx_fx_listed(g_fx.single, page * 20 + k);
+        if (fx < 0) continue;
+        int on = g_fx.found && g_fx.slot[open - 1].effect == fx;
+        ui_button(x, y, 140, 72, UI_FX[fx], 14, on ? 0x000000 : UI_WHITE, on ? ST_ORANGE : ST_EDGE, on ? ST_ORANGE : ST_FILL);
     }
+    char at[16];
+    snprintf(at, sizeof(at), "%d / %d", page + 1, pages);
+    ui_button(742, 100, 50, 150, "\xe2\x96\xb2", 16, page ? UI_WHITE : ST_GREY, ST_EDGE, ST_FILL);
+    ui_button(742, 256, 50, 150, "\xe2\x96\xbc", 16, page + 1 < pages ? UI_WHITE : ST_GREY, ST_EDGE, ST_FILL);
+    ui_text(767, 432, 12, W_SEMI, ST_GREY, AT_CENTER, 60, at);
+    ui_button(616, 420, 116, 44, "BACK", 14, UI_WHITE, ST_EDGE, ST_FILL);
+}
+
+/* RELEASE FX SELECT: a full screen page, same style as BEAT FX SELECT. */
+static void ui_release_list(int side) {
+    if (!g_releaselist[side]) return;
+    rzx_rect(0, 64, 800, 416, 0x101113);
+    ui_text(400, 88, 14, W_SEMI, UI_WHITE, AT_CENTER, 760, "RELEASE FX SELECT");
+    for (int k = 0; k < 3; k++) {
+        int x = 10 + k % 4 * 196, y = 100;
+        int on = g_fx.release[0] && !strcmp(g_fx.release, UI_RELEASE[k]);
+        ui_button(x, y, 188, 66, UI_RELEASE[k], 15, on ? 0x000000 : UI_WHITE, on ? ST_ORANGE : ST_EDGE, on ? ST_ORANGE : ST_FILL);
+    }
+    ui_button(8, 420, 80, 28, "CLOSE", 11, UI_WHITE, ST_EDGE, ST_FILL);
+    (void)side;
 }
 
 /* The PAD area: header and eight pads of the deck's current mode. */
@@ -486,18 +539,24 @@ static void ui_pad_area(int i) {
     rzx_read_sampler();
     ui_button(8, 80, 190, 24, MODES[mode], 13, UI_WHITE, ST_EDGE, ST_FILL);
     rzx_rect(8, 106, 60, 3, UI_DECK[i]);
+    /* COLOR: off (default) shows only a coloured border on each hot cue pad;
+     * on fills the whole pad with its colour, as on the real play screen.
+     * We have no MIDI note for it, so it is a local-only, display-only toggle. */
+    int color = !g_color_off[i];
+    ui_button(622, 80, 170, 24, "COLOR", 11, color ? 0x000000 : UI_WHITE, ST_EDGE, color ? ST_ORANGE : ST_FILL);
     for (int k = 0; k < 8; k++) {
         int x = 8 + k % 4 * 197, y = 116 + k / 4 * 76;
         uint32_t c = 0x2A2C30;
         int set = mode != 0 || (d->loaded && d->hot[k] >= 0);
-        if (mode == 0 && set) c = rzx_hot_rgb(d, k, UI_HOT[k]);
-        else if (mode == 4) c = 0x8A5A20;
+        uint32_t hot = mode == 0 && set ? rzx_hot_rgb(d, k, UI_HOT[k]) : 0;
+        if (mode == 4) c = 0x8A5A20;
         else if (mode != 0) c = ST_EDGE;
-        rzx_rect(x, y, 193, 72, 0x101113);
+        else if (set) c = hot;
+        rzx_rect(x, y, 193, 72, mode == 0 && set && color ? hot : 0x101113);
         ui_box(x, y, 193, 72, c);
         if (mode == 0) {
             snprintf(s, sizeof(s), "%c", 'A' + k);
-            ui_text(x + 10, y + 22, 16, W_BOLD, set ? c : 0x44474D, AT_LEFT, 20, s);
+            ui_text(x + 10, y + 22, 16, W_BOLD, set ? (color ? 0x000000 : c) : 0x44474D, AT_LEFT, 20, s);
             if (!set) continue;
             snprintf(s, sizeof(s), "%02d:%02d", (int)d->hot[k] / 60000, (int)d->hot[k] / 1000 % 60);
             ui_text(x + 10, y + 54, 16, W_REG, UI_WHITE, AT_LEFT, 176, d->note[k][0] ? d->note[k] : s);
@@ -578,18 +637,91 @@ static void ui_info_one(int i) {
     rzx_rect(0, 272, 800, 2, ST_EDGE);
 }
 
-/* COMBO FX and SAMPLER REPEAT: two axes and the finger. */
+/* COMBO FX and SAMPLER REPEAT: two axes and the finger.
+ * On real hardware the Combo FX pad's upward direction is named after the
+ * selected Sound Color FX type (SPACE, DUB ECHO, CRUSH, JET, PITCH or
+ * FILTER); we have no reliable way to read which one is selected from
+ * rekordbox's memory yet (tried: the live SingleCfxPanel object does not
+ * change when the selection changes, so the state must live elsewhere),
+ * so the upward label falls back to the fixed axis name too. */
+/* The double-press setup menu ("FX CONTROL SETTING" on real hardware): a
+ * Sound Color FX type grid (lit like the buttons' own lamps) plus, for
+ * Combo FX, the 3 Beat FX slots (reusing the existing per-slot picker) and
+ * an X-Y PAD button back to the pad. */
+static void ui_xy_setup(int side, int repeat);
+
+/* The controller's SOUND COLOR FX SETTING screens (middle screen), opened by its
+ * SINGLE and MULTI buttons. */
+static void ui_cfx_cell(int x, int y, int w, const char *head, const char *name, int lit) {
+    ui_button(x, y, w, 84, "", 12, UI_WHITE, ST_EDGE, lit ? ST_ORANGE : ST_FILL);
+    if (head) ui_text(x + 12, y + 24, 13, W_SEMI, ST_GREY, AT_LEFT, w - 20, head);
+    ui_text(x + w / 2, y + (head ? 60 : 50), 19, W_SEMI, lit ? 0x000000 : UI_WHITE, AT_CENTER, w - 16, name);
+}
+
+static void ui_cfx_menu(void) {
+    static const char *STRIP[6] = {"SAMPLER", "CH3", "CH1", "CH2", "CH4", "MASTER"};
+    int multi = g_cfxmenu == 2, pick = (int)g_cfxpick - 1;
+    rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x000000);
+    ui_text(16, 40, 20, W_SEMI, UI_WHITE, AT_LEFT, 500, "SOUND COLOR FX SETTING");
+    ui_text(784, 40, 20, W_SEMI, UI_WHITE, AT_RIGHT, 250, multi ? "MULTI MODE" : "SINGLE MODE");
+    rzx_rect(16, 56, 768, 1, ST_EDGE);
+    if (!multi)
+        for (int k = 0; k < 6; k++)
+            ui_cfx_cell(204 + k % 2 * 200, 100 + k / 2 * 92, 192, NULL, UI_CFX[k], g_cfx[k] == 1);
+    else if (pick >= 0 && pick < 6) {
+        ui_text(400, 84, 15, W_SEMI, ST_GREY, AT_CENTER, 400, STRIP[pick]);
+        for (int k = 0; k < g_cfxm.nitem && k < 9; k++)
+            ui_cfx_cell(16 + k % 3 * 260, 100 + k / 3 * 92, 248, NULL, g_cfxm.item[k], g_cfxm.cur[RZX_CFX_AT[pick]] == k);
+    } else
+        for (int k = 0; k < 6; k++) {
+            int cur = g_cfxm.cur[RZX_CFX_AT[k]], wide = k == 0 || k == 5;
+            int x = wide ? (k ? 404 : 16) : 16 + (k - 1) * 194;
+            ui_cfx_cell(x, wide ? 194 : 100, wide ? 380 : 186, STRIP[k], g_cfxm.nitem && cur >= 0 ? g_cfxm.item[cur] : "--", 0);
+        }
+    ui_button(660, 430, 124, 40, "CLOSE", 14, UI_WHITE, ST_EDGE, ST_FILL);
+}
+
+static void ui_xy_setup(int side, int repeat) {
+    ui_text(400, 30, 14, W_SEMI, UI_WHITE, AT_CENTER, 400, repeat ? "SAMPLER REPEAT SETTING" : "FX CONTROL SETTING");
+    ui_text(200, 60, 11, W_SEMI, ST_GREY, AT_CENTER, 380, "SOUND COLOR FX");
+    for (int k = 0; k < 6; k++) {
+        int x = 20 + k % 3 * 128, y = 72 + k / 3 * 56;
+        ui_button(x, y, 122, 48, UI_CFX[k], 13, g_cfx[k] ? 0x000000 : UI_WHITE, ST_EDGE, g_cfx[k] ? ST_ORANGE : ST_FILL);
+    }
+    if (!repeat) {
+        ui_text(600, 60, 11, W_SEMI, ST_GREY, AT_CENTER, 360, "BEAT FX");
+        static const char *SLOT[3] = {"FX1", "FX2", "FX3"};
+        for (int k = 0; k < 3; k++) {
+            int y = 72 + k * 56;
+            const char *name = g_fx.found && g_fx.slot[k].effect >= 0 ? UI_FX[g_fx.slot[k].effect] : "--";
+            ui_text(424, y + 16, 10, W_SEMI, ST_GREY, AT_LEFT, 60, SLOT[k]);
+            ui_button(424, y + 20, 350, 28, name, 13, UI_WHITE, ST_EDGE, ST_FILL);
+        }
+    }
+    ui_button(344, 420, 112, 32, "X-Y PAD", 12, UI_WHITE, ST_EDGE, ST_FILL);
+    (void)side;
+}
+
 static void ui_xy(int side, int repeat) {
+    if (g_xy_setup[side]) { ui_xy_setup(side, repeat); return; }
     rzx_rect(400, 30, 1, 420, ST_EDGE);
     rzx_rect(20, 240, 760, 1, ST_EDGE);
-    ui_text(400, 22, 12, W_SEMI, ST_GREY, AT_CENTER, 300, repeat ? "SPACE" : "SOUND COLOR FX  HIGH");
-    ui_text(400, 468, 12, W_SEMI, ST_GREY, AT_CENTER, 300, repeat ? "" : "SOUND COLOR FX  LOW");
-    ui_text(780, 232, 12, W_SEMI, ST_GREY, AT_RIGHT, 120, repeat ? "BEATS" : "BEAT FX LEVEL");
+    ui_text(400, 22, 12, W_SEMI, ST_GREY, AT_CENTER, 300, repeat ? "SPACE" : "SOUND COLOR FX");
+    ui_text(400, 468, 12, W_SEMI, ST_GREY, AT_CENTER, 300, repeat ? "" : "SOUND COLOR FX");
+    ui_text(780, 232, 12, W_SEMI, ST_GREY, AT_RIGHT, 120, repeat ? "BEATS" : "BEAT FX");
     if (repeat) {
         static const char *B[8] = {"1/128", "1/64", "1/32", "1/16", "1/8", "1/4", "1/2", "1"};
         for (int k = 0; k < 8; k++) ui_text(48 + k * 100, 262, 11, W_REG, ST_GREY, AT_CENTER, 90, B[k]);
+    } else {
+        /* the 3 Beat FX slots, highlighting whichever one is switched on */
+        for (int k = 0; k < 3; k++) {
+            int on = g_fx.found && g_fx.slot[k].effect >= 0 && g_fx.slot[k].on;
+            const char *name = g_fx.found && g_fx.slot[k].effect >= 0 ? UI_FX[g_fx.slot[k].effect] : "--";
+            ui_text(8, 110 + k * 26, 14, W_SEMI, on ? ST_ORANGE : UI_WHITE, AT_LEFT, 180, name);
+        }
     }
     ui_button(8, 8, 56, 28, "CLOSE", 11, UI_WHITE, ST_EDGE, ST_FILL);
+    ui_button(736, 8, 56, 28, "HOLD", 11, g_xy_hold[side] ? 0x000000 : UI_WHITE, ST_EDGE, g_xy_hold[side] ? ST_ORANGE : ST_FILL);
     if (g_xy_on[side]) {
         int x = g_xy_x[side], y = g_xy_y[side];
         for (int r = 22; r > 0; r -= 2) {
@@ -609,9 +741,9 @@ static void ui_side(int i, int side) {
     int view = g_sview[side];
     if (view >= 3) { ui_xy(side, view == 4); return; }
     if (view == 1 && g_info2[side]) {           /* two decks, the one in use below */
-        ui_track_area(i ^ 2, 28);
+        ui_track_area_ex(i ^ 2, 28, 1);
         rzx_rect(0, 240, 800, 2, ST_EDGE);
-        ui_track_area(i, 262);
+        ui_track_area_ex(i, 262, 1);
         return;
     }
     if (view == 1) ui_info_one(i);
@@ -621,7 +753,7 @@ static void ui_side(int i, int side) {
         else ui_pad_area(i);
     }
     ui_track_area(i, 278);
-    if (view != 1) ui_fx_list(side);
+    if (view != 1) { ui_fx_list(side); ui_release_list(side); }
 }
 
 /* ---- middle screen: WAVEFORM ---- */

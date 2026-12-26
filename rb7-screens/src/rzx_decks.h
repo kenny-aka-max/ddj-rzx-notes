@@ -519,7 +519,8 @@ static unsigned rzx_render_screen(int port, uint8_t *out, unsigned cap) {
     if (!rgb) return 0;
     rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x0A0A0E);
     AcquireSRWLockShared(&g_deck_lock);
-    if (port == 45123 && rzx_browse_showing()) ui_browse();
+    if (port == 45123 && g_cfxmenu) ui_cfx_menu();
+    else if (port == 45123 && rzx_browse_showing()) ui_browse();
     else if (port == 45123) ui_middle();
     else ui_side((int)g_side_deck[port == 45125], port == 45125);
     ReleaseSRWLockShared(&g_deck_lock);

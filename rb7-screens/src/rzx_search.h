@@ -110,6 +110,8 @@ static void rzx_patch_import(const char *dll, const char *name, void *to, void *
 }
 
 /* Beat FX ON lights, unit x slot: 0 = not told yet, 1 = on, 2 = off. */
+/* CFX1On..CFX6On: SPACE, DUB ECHO, CRUSH, SWEEP, PITCH, FILTER (channel 7) */
+static const unsigned char RZX_CFX_NOTE[6] = {0x00, 0x01, 0x02, 0x03, 0x24, 0x25};
 static volatile LONG g_beatfx[2][3];
 
 /* rekordbox lights the controller's VINYL buttons itself (note 0x3A, channel =
@@ -121,6 +123,11 @@ static MMRESULT WINAPI rzx_hook_out_short(HMIDIOUT h, DWORD msg) {
     unsigned note = (msg >> 8) & 0x7F;
     if (h == g_midi_out && (msg & 0xFE) == 0x94 && note >= 0x47 && note <= 0x49)
         InterlockedExchange(&g_beatfx[msg & 1][note - 0x47], (msg >> 16 & 0x7F) ? 1 : 2);
+    for (int k = 0; h == g_midi_out && (msg & 0xFF) == 0x96 && k < 6; k++)
+        if (note == RZX_CFX_NOTE[k]) {
+            InterlockedExchange(&g_cfx[k], (msg >> 16 & 0x7F) ? 1 : 0);
+            if (msg >> 16 & 0x7F) InterlockedExchange(&g_cfx_last, k);
+        }
     return g_real_out_short(h, msg);
 }
 
@@ -160,6 +167,65 @@ static void rzx_beatfx_hold(int side, int want) {
     rzx_log("beat fx %d: %s for the touch pad", side + 1, want ? "on" : "off");
 }
 
+/* Touching a pad puts the colour FX bar in Single mode, as rekordbox 6 does,
+ * switches a Sound Color FX on if none is, and off again when no pad wants it
+ * any more (HOLD keeps it). */
+static void rzx_cfx_touch(int side, int want) {
+    static int wants, ours;               /* sides asking; effect + 1 we switched on */
+    static DWORD at;
+    int before = wants, k;
+    wants = want ? wants | 1 << side : wants & ~(1 << side);
+    if (wants && !before) {
+        if (g_cfx_panel && rzx_cfx_multi()) rzx_cfx_click(1);
+        for (k = 0; k < 6; k++)
+            if (g_cfx[k]) return;
+        if (ours) return;
+        k = (int)g_cfx_last;
+        ours = k + 1;
+        at = GetTickCount();
+    } else if (!wants && before && ours) {
+        k = ours - 1;
+        ours = 0;
+        /* changed by hand meanwhile (the lamp may lag our own press) */
+        if (!g_cfx[k] && GetTickCount() - at > 300) return;
+    } else return;
+    rzx_to_rekordbox(0x96, RZX_CFX_NOTE[k], 0x7F);
+    rzx_to_rekordbox(0x96, RZX_CFX_NOTE[k], 0);
+}
+
+/* The SINGLE and MULTI buttons' own lamps show the mode, as with rekordbox 6.
+ * rekordbox 7 sends nothing for them. */
+static void rzx_cfx_lamps(void) {
+    static DWORD at;
+    static int was = -1;
+    static DWORD sent;
+    if (!g_cfx_panel || !g_midi_out || GetTickCount() - at < 200) return;
+    at = GetTickCount();
+    int multi = rzx_cfx_multi();
+    if (multi == was && at - sent < 3000) return;
+    was = multi;
+    sent = at;
+    midiOutShortMsg(g_midi_out, 0x96 | 0x76 << 8 | (multi ? 0 : 0x7F) << 16);
+    midiOutShortMsg(g_midi_out, 0x96 | 0x77 << 8 | (multi ? 0x7F : 0) << 16);
+}
+
+/* COMBO FX (note 0x77) and SAMPLER REPEAT (0x78) light while their pad is on
+ * that side's screen; a side's buttons answer on both of its decks' channels. */
+static void rzx_view_lamps(void) {
+    static int was[2] = {-1, -1};
+    static DWORD sent[2];
+    if (!g_midi_out) return;
+    for (int side = 0; side < 2; side++) {
+        int view = (int)g_sview[side];
+        if (view == was[side] && GetTickCount() - sent[side] < 3000) continue;
+        was[side] = view;
+        sent[side] = GetTickCount();
+        for (int deck = side; deck < 4; deck += 2)
+            for (int k = 0; k < 2; k++)
+                midiOutShortMsg(g_midi_out, (0x90 | deck) | (0x77 + k) << 8 | (view == 3 + k ? 0x7F : 0) << 16);
+    }
+}
+
 /* Called from the deck loop, every few milliseconds, after the decks are read. */
 static void rzx_search_step(void) {
     static struct {
@@ -170,6 +236,15 @@ static void rzx_search_step(void) {
     } s[2];
     static DWORD sent_at;
     rzx_pick_step();
+    rzx_pick_release_step();
+    rzx_cfx_lamps();
+    rzx_view_lamps();
+    LONG mode = InterlockedExchange(&g_cfx_mode, 0);
+    if (mode) {                  /* the same button again closes its screen */
+        InterlockedExchange(&g_cfxmenu, g_cfxmenu == mode ? 0 : mode);
+        InterlockedExchange(&g_cfxpick, 0);
+    }
+    if (mode) rzx_cfx_click(mode == 1 ? 1 : 0);          /* "." is single, "..." multi */
     if (g_send_out != g_send_in && GetTickCount() - sent_at >= 25) {   /* tapped commands */
         DWORD msg = g_send[g_send_out++ & 255];
         sent_at = GetTickCount();
@@ -186,15 +261,44 @@ static void rzx_search_step(void) {
     }
     for (int side = 0; side < 2; side++) {
         int screen = side * 2, deck = (int)g_side_deck[side];
+        int x = (int)g_touch_x[screen], y = (int)g_touch_y[screen];
+        int dual = g_sview[side] == 1 && g_info2[side];     /* two decks stacked: which half? */
+        if (dual) deck ^= y < 240 ? 2 : 0;
         const RzxDeck *d = &g_decks[deck];
         double length = d->wave_n / 150.0;
         int down = g_touch_down[screen] && g_touch_fresh[screen];
-        int x = (int)g_touch_x[screen], y = (int)g_touch_y[screen];
 
-        rzx_beatfx_hold(side, down && g_sview[side] == 3 && g_rb_midi_cb);
+        static int was[2];                  /* deck + 1 whose knobs the pad has moved */
+        static int was_combo[2];
+        static DWORD released_at[2];
+        /* RELEASE FX ends a held effect. Wait a moment for rekordbox's lamps. */
+        if (InterlockedExchange(&g_release_used[side], 0)) released_at[side] = GetTickCount() | 1;
+        int released = released_at[side] && GetTickCount() - released_at[side] > 300;
+        if (released) {
+            released_at[side] = 0;
+            InterlockedExchange(&g_xy_hold[side], 0);
+        }
+        /* HOLD keeps the effect on and both knobs where the finger left them,
+         * also when another view is shown meanwhile */
+        int keep = g_xy_hold[side] && !released;
+        int xy = down && g_sview[side] >= 3;
+        /* (after RELEASE FX the lamps may already say off; only press if they say on) */
+        if (!released || g_beatfx[side][0] == 1)
+            rzx_beatfx_hold(side, g_rb_midi_cb && ((xy && g_sview[side] == 3) || (keep && was[side] && was_combo[side])));
+        if (!xy && !keep && was[side] && g_rb_midi_cb) {      /* put the knobs back */
+            LONG color = g_knob_color[was[side] - 1], depth = g_knob_depth[side];
+            rzx_to_rekordbox(0xB6, 0x17 + was[side] - 1, color >> 7);
+            rzx_to_rekordbox(0xB6, 0x37 + was[side] - 1, color & 127);
+            if (was_combo[side]) {
+                rzx_to_rekordbox(0xB4 + side, 0x02, depth >> 7);
+                rzx_to_rekordbox(0xB4 + side, 0x22, depth & 127);
+            }
+            was[side] = 0;
+        }
+        rzx_cfx_touch(side, g_rb_midi_cb && (xy || (keep && was[side])));
+        if (!xy) g_xy_on[side] = 0;
         if (g_sview[side] >= 3) {                       /* X/Y screen: two controls follow the finger */
             static DWORD xy_at[2];
-            static int was[2];
             if (down && GetTickCount() - xy_at[side] >= 30) {
                 int vx = x * 16383 / 799, vy = (479 - y) * 16383 / 479;
                 vx = vx < 0 ? 0 : vx > 16383 ? 16383 : vx;
@@ -212,13 +316,9 @@ static void rzx_search_step(void) {
                 }
                 xy_at[side] = GetTickCount();
                 was[side] = deck + 1;
+                was_combo[side] = g_sview[side] == 3;
             }
             if (down) { g_xy_x[side] = x; g_xy_y[side] = y; }
-            else if (was[side] && g_rb_midi_cb) {          /* lifted: colour FX back to the middle */
-                rzx_to_rekordbox(0xB6, 0x17 + was[side] - 1, 64);
-                rzx_to_rekordbox(0xB6, 0x37 + was[side] - 1, 0);
-                was[side] = 0;
-            }
             g_xy_on[side] = down;
             continue;
         }
@@ -244,7 +344,7 @@ static void rzx_search_step(void) {
             s[side].x0 = x;
             s[side].start = d->pos;
             s[side].value = -1;
-            int top = g_sview[side] == 1 && g_info2[side] ? 262 : 278;
+            int top = dual ? (y < 240 ? 28 : 262) : 278;
             s[side].zone = !g_fxlist[side] && y >= top + 70 && y < top + 190 && x >= 98 && x < 716 ? 2 : 3;   /* overview, other */
             rzx_log("needle search: finger on screen %d at %d,%d", screen, x, y);
         }

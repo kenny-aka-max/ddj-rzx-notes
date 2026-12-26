@@ -127,6 +127,19 @@ static volatile LONG g_view;             /* middle screen: bit 0 = four decks, b
 /* side screen: 0 pad info, 1 track info, 2 memory cues, 3 combo FX, 4 sampler repeat */
 static volatile LONG g_sview[2];
 static volatile LONG g_info2[2];         /* track info shows two decks */
+static volatile LONG g_xy_setup[2];      /* combo FX / sampler repeat: showing its setup menu */
+static volatile DWORD g_xy_open_at[2];   /* tick of the last press that opened/reopened it */
+static volatile LONG g_color_off[4] = {1, 1, 1, 1};   /* COLOR off by default */
+static volatile LONG g_xy_hold[2];       /* HOLD button on the combo FX / sampler repeat pad */
+/* Where the hardware knobs that the touch pad also moves were last left, 14 bit,
+ * so lifting the finger can put them back. Middle / half until first turned. */
+static volatile LONG g_knob_color[4] = {8192, 8192, 8192, 8192}, g_knob_depth[2] = {8192, 8192};
+static volatile LONG g_release_used[2];  /* the RELEASE FX lever was just used */
+static volatile LONG g_cfx_mode;         /* SOUND COLOR FX: 1 = SINGLE pressed, 2 = MULTI */
+static volatile LONG g_cfxmenu;          /* SOUND COLOR FX SETTING on the middle screen: 1 single, 2 multi */
+static volatile LONG g_cfxpick;          /* its effect list is open for this channel strip + 1 */
+static volatile LONG g_releaselist[2];   /* RELEASE FX list open, like g_fxlist but for it */
+static volatile LONG g_pick_release, g_pick_release_want, g_pick_release_left;
 static volatile LONG g_zoom = 2;         /* index into RZX_ZOOM */
 static const double RZX_ZOOM[6] = { 1, 1.5, 2, 3, 4, 6 };   /* waveform entries per pixel */
 static volatile LONG g_browse_at;        /* tick of the last browse movement, 0 = none */
@@ -149,6 +162,18 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
         /* browse knob turn (B6 40) or push (96 41) */
         if ((status == 0xB6 && note == 0x40) || (status == 0x96 && note == 0x41 && vel))
             InterlockedExchange(&g_browse_at, GetTickCount() | 1);
+        if (status == 0xB6 && ((note >= 0x17 && note <= 0x1A) || (note >= 0x37 && note <= 0x3A))) {
+            static LONG high[4];
+            if (note < 0x37) high[note - 0x17] = vel;
+            else InterlockedExchange(&g_knob_color[note - 0x37], high[note - 0x37] << 7 | vel);
+        }
+        if (status == 0xB4 || status == 0xB5) {
+            static LONG high[2];
+            if (note == 0x02) high[status & 1] = vel;
+            if (note == 0x22) InterlockedExchange(&g_knob_depth[status & 1], high[status & 1] << 7 | vel);
+            if (note == 0x18 && vel) InterlockedExchange(&g_release_used[status & 1], 1);
+        }
+        if (status == 0x96 && vel && (note == 0x76 || note == 0x77)) InterlockedExchange(&g_cfx_mode, note - 0x75);
         /* a pad mode button: the pad area follows. Order of the pad note ranges. */
         if (status >= 0x90 && status <= 0x93 && vel) {
             static const unsigned char MODE[8] = { 0x1B, 0x1E, 0x20, 0x22, 0x69, 0x6B, 0x6D, 0x6F };
@@ -162,8 +187,21 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
                 InterlockedExchange(&g_sview[side], 1);
             }
             if (note == 0x53) InterlockedExchange(&g_sview[side], 2);
-            if (note == 0x77 || note == 0x78)
-                InterlockedExchange(&g_sview[side], g_sview[side] == note - 0x74 ? 0 : note - 0x74);
+            if (note == 0x77 || note == 0x78) {
+                LONG target = note - 0x74;
+                DWORD now = GetTickCount();
+                if (g_sview[side] != target) {
+                    InterlockedExchange(&g_sview[side], target);
+                    InterlockedExchange(&g_xy_setup[side], 0);
+                } else if (now - g_xy_open_at[side] < 500) {
+                    /* a second press, quickly: open the setup menu instead of closing */
+                    InterlockedExchange(&g_xy_setup[side], !g_xy_setup[side]);
+                } else {
+                    InterlockedExchange(&g_sview[side], 0);
+                    InterlockedExchange(&g_xy_setup[side], 0);
+                }
+                g_xy_open_at[side] = now;
+            }
         }
         /* TIME MODE, one channel per deck. rekordbox may save the change late. */
         if (status >= 0x90 && status <= 0x93 && note == 0x76 && vel)
@@ -204,7 +242,8 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
         /* a wheel sends hundreds: note only the first few of each of its controls */
         static unsigned char wheel[16];
         int spin = (status & 0xFC) == 0xB0 && note >= 0x1F && note <= 0x2E;
-        if (status < 0xF0 && (!spin || (wheel[note - 0x1F] < 12 && ++wheel[note - 0x1F])))
+        int finger = status == 0xB6 && note >= 0x41 && note <= 0x6C;    /* touch position */
+        if (status < 0xF0 && !finger && (!spin || (wheel[note - 0x1F] < 12 && ++wheel[note - 0x1F])))
             g_midi_seen[(InterlockedIncrement(&g_midi_seen_n) - 1) & 63] = (DWORD)(dwParam1 & 0xFFFFFF);
         if (status >= 0x90 && status <= 0x93 && note == 0x72 && vel)
             InterlockedExchange(&g_side_deck[status & 1], (LONG)(status - 0x90));
