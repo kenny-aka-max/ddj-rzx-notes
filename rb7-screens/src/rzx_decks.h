@@ -61,6 +61,8 @@ static volatile LONG g_sview[2];
 static volatile LONG g_info2[2];         /* track info shows two decks */
 static volatile LONG g_zoom = 2;         /* index into RZX_ZOOM */
 static const double RZX_ZOOM[6] = { 1, 1.5, 2, 3, 4, 6 };   /* waveform entries per pixel */
+static volatile LONG g_releaselist[2], g_color_off[4] = {1, 1, 1, 1};
+static volatile LONG g_xy_setup[2], g_xy_hold[2], g_cfxmenu, g_cfxpick;
 #endif
 /* the reader writes g_decks exclusively; the three screen threads draw shared */
 static SRWLOCK g_deck_lock = SRWLOCK_INIT;
