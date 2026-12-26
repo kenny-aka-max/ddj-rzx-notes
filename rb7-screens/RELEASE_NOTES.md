@@ -36,3 +36,7 @@ Update 5: a dropped screen no longer freezes the deck updates for 3 seconds at
 each reconnect attempt, and dragging on Combo FX switches the Beat FX unit on
 while the finger is down, so the sideways axis has an effect to act on. Both
 are not yet tried on hardware.
+
+Update 6: a user reported it working on Windows 10 (developed and tested by
+the author on Windows 11). The screens themselves run at 60fps on real
+hardware.

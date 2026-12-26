@@ -45,7 +45,8 @@ Close the emulator before using the real controller.
 |---|---|
 | 7.3.0 | data checked against rekordbox's window |
 | 7.2.20 | data checked from the running program, newest additions included; screens work on real hardware with an earlier build |
-| Confirmed working on real hardware | needle search; the vertical touch axis of Combo FX and Sampler Repeat (Sound Color FX level), once an effect type is picked with the controller's selector |
+| Confirmed working on real hardware | needle search; the vertical touch axis of Combo FX and Sampler Repeat (Sound Color FX level), once an effect type is picked with the controller's selector; the screens themselves, running at 60fps |
+| Tested OS | Windows 11 (by the author); reported working on Windows 10 by a user |
 | Not yet tried on hardware | Combo FX sideways drag (Beat FX depth, with the unit switched on by the touch), the faster reconnect, screen buttons (including TIME MODE and AUTO CUE), vinyl badge |
 | Known gaps | Sampler Repeat's sideways (beats) axis sends nothing; touching does not pick a Sound Color FX type; no deck video; controller utility settings not covered |
 
