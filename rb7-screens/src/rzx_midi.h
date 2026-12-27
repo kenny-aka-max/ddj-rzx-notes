@@ -143,6 +143,7 @@ static volatile LONG g_pick_release, g_pick_release_want, g_pick_release_left;
 static volatile LONG g_zoom = 2;         /* index into RZX_ZOOM */
 static const double RZX_ZOOM[6] = { 1, 1.5, 2, 3, 4, 6 };   /* waveform entries per pixel */
 static volatile LONG g_browse_at;        /* tick of the last browse movement, 0 = none */
+static volatile LONG g_pad_held[4], g_pad_at[4][8];   /* pads pressed on the controller */
 /* Button presses seen, for the log (the callback itself must not write files). */
 static volatile DWORD g_midi_seen[64];
 static volatile LONG g_midi_seen_n;
@@ -159,6 +160,14 @@ static volatile LONG g_touch_down[3], g_touch_fresh[3];   /* finger on it; X see
 static void rzx_midi_short(DWORD_PTR dwParam1) {
         /* DeckSelect in DDJ-RZX.midi.csv: note 0x72 on channel 0..3 = deck 1..4 */
         unsigned status = dwParam1 & 0xFF, note = (dwParam1 >> 8) & 0x7F, vel = (dwParam1 >> 16) & 0x7F;
+        /* performance pads: status 0x97 + deck, note = mode * 16 + pad (+8 with shift) */
+        if ((status >= 0x97 && status <= 0x9A) || (status >= 0x87 && status <= 0x8A)) {
+            int deck = (status & 0x0F) - 7, k = note & 7;
+            if ((status & 0xF0) == 0x90 && vel) {
+                InterlockedOr(&g_pad_held[deck], 1 << k);
+                InterlockedExchange(&g_pad_at[deck][k], (LONG)(GetTickCount() | 1));
+            } else InterlockedAnd(&g_pad_held[deck], ~(1 << k));
+        }
         /* browse knob turn (B6 40) or push (96 41) */
         if ((status == 0xB6 && note == 0x40) || (status == 0x96 && note == 0x41 && vel))
             InterlockedExchange(&g_browse_at, GetTickCount() | 1);

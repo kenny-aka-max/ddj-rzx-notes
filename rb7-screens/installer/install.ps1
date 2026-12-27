@@ -41,11 +41,11 @@ function Install-Into($dir) {
             Write-Host "Needle search added to $map"
         }
         # Effect pickers: rekordbox's own per-effect controls, which the stock
-        # RZX mapping leaves out. CC BA 40.. = 0x40 + effect (slot 1 only; rekordbox has no others), BA 00 = RELEASE FX type.
+        # RZX mapping leaves out. CC BA 40.. (left, FX1) and BA 10.. (right, FX2) = effect (slot 1 only; rekordbox has no others), BA 00 / 01 = RELEASE FX type.
         $text = [IO.File]::ReadAllText($map)
-        if ($text -notmatch 'FX1-1Select\.PITCHECHO,') {
+        if ($text -notmatch 'FX2-1Select\.PITCHECHO,') {
             # drop lines an earlier test version added
-            $text = $text -replace '(?m)^(FX1-\d(Select|On)\.|FX1-1Select,Browse\+FX1-1,Rotary,BA30|FX1ReleaseFXType,FX1ReleaseFx,Rotary,BA00)[^\n]*\n', ''
+            $text = $text -replace '(?m)^(FX[12]-\d(Select|On)\.|FX1-1Select,Browse\+FX1-1,Rotary,BA30|FX[12]ReleaseFXType,FX[12]ReleaseFx,Rotary,BA0[01])[^\n]*\n', ''
             if (-not (Test-Path "$map.bak")) { Copy-Item $map "$map.bak" }
             if (-not $text.EndsWith("`n")) { $text += "`r`n" }
             # in rekordbox's own order, as RZX_FX_NAMES in rzx_fx.h
@@ -54,8 +54,10 @@ function Install-Into($dir) {
                    'VINYLBRAKE STRETCH BPFECHO NOISE SPIRALUP REVERBUP HPFECHO LPFECHO CRUSHECHO SPIRALDOWN REVERBDOWN PITCHECHO') -split ' '
             foreach ($i in 0..($fx.Count - 1)) {
                 $text += "FX1-1Select.$($fx[$i]),$($fx[$i]),Button,BA$('{0:X2}' -f (0x40 + $i)),,,,,,,,,,,FX select`r`n"
+                $text += "FX2-1Select.$($fx[$i]),$($fx[$i]),Button,BA$('{0:X2}' -f (0x10 + $i)),,,,,,,,,,,FX select`r`n"
             }
             $text += "FX1ReleaseFXType,FX1ReleaseFx,Rotary,BA00,,,,,,,,,,,Select FX1 RELEASE FX type`r`n"
+            $text += "FX2ReleaseFXType,FX2ReleaseFx,Rotary,BA01,,,,,,,,,,,Select FX2 RELEASE FX type`r`n"
             [IO.File]::WriteAllText($map, $text, (New-Object Text.UTF8Encoding($false)))
             Write-Host "Effect select controls added to $map"
         }

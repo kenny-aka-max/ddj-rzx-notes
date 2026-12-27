@@ -63,6 +63,7 @@ static volatile LONG g_zoom = 2;         /* index into RZX_ZOOM */
 static const double RZX_ZOOM[6] = { 1, 1.5, 2, 3, 4, 6 };   /* waveform entries per pixel */
 static volatile LONG g_releaselist[2], g_color_off[4] = {1, 1, 1, 1};
 static volatile LONG g_xy_setup[2], g_xy_hold[2], g_cfxmenu, g_cfxpick;
+static volatile LONG g_pad_held[4], g_pad_at[4][8];
 #endif
 /* the reader writes g_decks exclusively; the three screen threads draw shared */
 static SRWLOCK g_deck_lock = SRWLOCK_INIT;
@@ -347,7 +348,7 @@ static int rzx_read_decks(HANDLE p, uintptr_t base) {
     }
 
     rzx_read_settings();
-    g_fx.found = 0;
+    g_fx[0].found = g_fx[1].found = 0;
     if (off->vt_fx_panel != RZX_NONE) rzx_read_fx(p, base);
     for (int i = 0; i < 4; i++) {
         RzxDeck *d = &g_decks[i];

@@ -45,7 +45,7 @@ Close the emulator before using the real controller.
 |---|---|
 | 7.3.0 | data checked against rekordbox's window; confirmed working on real hardware |
 | 7.2.20 | data checked from the running program, newest additions included; screens work on real hardware with an earlier build |
-| Confirmed working on real hardware (7.3.0 and 7.2.20) | needle search; Beat FX picking on all three slots; Release FX picking; Combo FX HOLD, knob return and setup menu; Sound Color FX SINGLE and MULTI buttons, their lamps and setting screens; the COLOR screen button; the controller's physical TIME MODE button, which changes both time mode and auto cue (hold); screens at 60fps |
+| Confirmed working on real hardware (7.3.0 and 7.2.20) | needle search; Beat FX picking on all three slots; Release FX picking; Combo FX HOLD, knob return and setup menu; Sound Color FX SINGLE and MULTI buttons, their lamps and setting screens; the COLOR screen button; the controller's physical TIME MODE button, which changes both time mode and auto cue (hold); both sides' own FX units; pads lighting up when pressed; screens at 60fps |
 | Tested OS | Windows 11 (by the author); reported working on Windows 10 by a user |
 | Known gaps | Sampler Repeat's sideways (beats) axis sends nothing; Sound Color FX names on the setup menu are fixed; the Multi setting screen has no ON/OFF row; effects cannot be reassigned to the six Single mode buttons; no deck video; controller utility settings not covered; the on-screen AUTO CUE and MT (Master Tempo) buttons do nothing on hardware (use the physical button for auto cue) |
 

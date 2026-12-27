@@ -16,13 +16,14 @@ static void rzx_press(unsigned status, unsigned note) {
  * (FX1-1Select.ECHO ...), which the installer adds to the RZX mapping as
  * CC BA xx, xx = 0x40 + slot * 16 + the effect's place in UI_FX. rekordbox
  * ignores notes on that channel. */
-static volatile LONG g_pick_slot, g_pick_effect, g_pick_left, g_pick_direct, g_pick_code, g_pick_native;
+static volatile LONG g_pick_side, g_pick_release_side, g_pick_slot, g_pick_effect, g_pick_left, g_pick_direct, g_pick_code, g_pick_native;
 
 /* The CC BA xx that the mapping file gives an effect's by-name control
- * ("FX1-1Select.MTDELAY": the name without its spaces), or -1. */
-static int rzx_fx_code(const char *name) {
+ * ("FX1-1Select.MTDELAY", FX2- for the right side: the name without its spaces), or -1. */
+static int rzx_fx_code(int side, const char *name) {
     char path[MAX_PATH], line[256], want[48] = "FX1-1Select.";
     int n = (int)strlen(want), code = -1;
+    want[2] = (char)('1' + side);
     for (; *name && n < 45; name++)
         if (*name != ' ') want[n++] = *name;
     want[n++] = ',';
@@ -48,7 +49,7 @@ static void rzx_pick_step(void) {
     if (!g_pick_left) return;
     if (g_pick_native) {                 /* Multi mode: rekordbox's own routine, any slot */
         g_pick_native = 0;
-        if (rzx_fx_set(g_pick_slot, g_pick_effect)) {
+        if (rzx_fx_set(g_pick_side, g_pick_slot, g_pick_effect)) {
             g_pick_direct = 0;
             at = GetTickCount();
             was[0] = 0;
@@ -69,7 +70,7 @@ static void rzx_pick_step(void) {
      * the order and length of the list do not matter. Press again as soon as
      * the name has changed (about 65 ms), or after 300 ms if it has not. */
     char name[32];
-    if ((g_fx.single && g_pick_slot) || !rzx_fx_name(g_pick_slot, name, sizeof(name)) || !_stricmp(name, UI_FX[g_pick_effect])) {
+    if ((g_fx[g_pick_side].single && g_pick_slot) || !rzx_fx_name(g_pick_side, g_pick_slot, name, sizeof(name)) || !_stricmp(name, UI_FX[g_pick_effect])) {
         g_pick_left = 0;
         was[0] = 0;
         return;
@@ -78,7 +79,7 @@ static void rzx_pick_step(void) {
     at = GetTickCount();
     strcpy(was, name);
     if (--g_pick_left == 0) was[0] = 0;
-    rzx_press(0x94, 0x63 + g_pick_slot);
+    rzx_press(0x94 + g_pick_side, 0x63 + g_pick_slot);
 }
 
 /* RELEASE FX picked from its list: its type is a relative rotary (BA 00), so
@@ -87,19 +88,19 @@ static void rzx_pick_release_step(void) {
     static DWORD at;
     if (!g_pick_release_left || GetTickCount() - at < 250) return;
     at = GetTickCount();
-    if (!g_fx.release[0] || !strcmp(g_fx.release, UI_RELEASE[g_pick_release_want])) { g_pick_release_left = 0; return; }
+    if (!g_fx[g_pick_release_side].release[0] || !strcmp(g_fx[g_pick_release_side].release, UI_RELEASE[g_pick_release_want])) { g_pick_release_left = 0; return; }
     g_pick_release_left--;
     int have = 0;
-    while (have < 3 && strcmp(g_fx.release, UI_RELEASE[have])) have++;
+    while (have < 3 && strcmp(g_fx[g_pick_release_side].release, UI_RELEASE[have])) have++;
     if (g_send_in - g_send_out > 254) return;
-    g_send[g_send_in++ & 255] = 0xBA | (have < g_pick_release_want ? 1u : 127u) << 16;
+    g_send[g_send_in++ & 255] = 0xBA | (unsigned)g_pick_release_side << 8 | (have < g_pick_release_want ? 1u : 127u) << 16;
 }
 
 /* opens a slot's list on the page that holds its effect */
 static void rzx_fx_open(int side, int slot) {
     int page = 0;
-    for (int k = 0; g_fx.found && k < g_nlisted; k++)
-        if (rzx_fx_listed(g_fx.single, k) == g_fx.slot[slot].effect) page = k / 20;
+    for (int k = 0; g_fx[side].found && k < g_nlisted; k++)
+        if (rzx_fx_listed(g_fx[side].single, k) == g_fx[side].slot[slot].effect) page = k / 20;
     InterlockedExchange(&g_fxpage[side], page);
     InterlockedExchange(&g_fxlist[side], slot + 1);
 }
@@ -168,13 +169,14 @@ static void rzx_tap(int screen, int x, int y) {
         InterlockedExchange(&g_fxlist[side], 0);        /* BACK, or anywhere else, closes */
         if (x < 8 || y < 100 || y >= 412) return;
         int col = (x - 8) / 146, row = (y - 100) / 78;
-        int fx = col < 5 ? rzx_fx_listed(g_fx.single, g_fxpage[side] * 20 + row * 5 + col) : -1;
+        int fx = col < 5 ? rzx_fx_listed(g_fx[side].single, g_fxpage[side] * 20 + row * 5 + col) : -1;
         if (fx >= 0) {
+            g_pick_side = side;
             g_pick_slot = open - 1;
             g_pick_effect = fx;
-            g_pick_code = open == 1 ? rzx_fx_code(UI_FX[fx]) : -1;
+            g_pick_code = open == 1 ? rzx_fx_code(side, UI_FX[fx]) : -1;
             g_pick_direct = g_pick_code >= 0;
-            g_pick_native = !g_fx.single;
+            g_pick_native = !g_fx[side].single;
             g_pick_left = 64;
         }
         return;
@@ -183,6 +185,7 @@ static void rzx_tap(int screen, int x, int y) {
         InterlockedExchange(&g_releaselist[side], 0);
         int col = (x - 10) / 196;                       /* one row of three, as drawn */
         if (x >= 10 && col >= 0 && col < 3 && y >= 100 && y < 166) {
+            g_pick_release_side = side;
             g_pick_release_want = col;
             g_pick_release_left = 4;
         }
@@ -191,7 +194,7 @@ static void rzx_tap(int screen, int x, int y) {
     int two = view == 1 && g_info2[side], y0 = two ? 262 : 278;
     if (view != 1 && y < 70) {
         if (x >= 590) InterlockedExchange(&g_releaselist[side], 1);
-        else if (x < 196 || !g_fx.single) rzx_fx_open(side, x / 196);
+        else if (x < 196 || !g_fx[side].single) rzx_fx_open(side, x / 196);
         return;
     }
     if (view == 0 && x >= 622 && x < 792 && y >= 80 && y < 104) {     /* COLOR */

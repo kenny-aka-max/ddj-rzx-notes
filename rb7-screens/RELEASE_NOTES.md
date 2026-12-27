@@ -54,3 +54,9 @@ MULTI buttons switch the color FX bar. SINGLE and MULTI light up and open their 
 the Combo FX and Sampler Repeat buttons light too. Checked on real hardware with
 7.3.0 and 7.2.20.
 Run `install.bat` again to upgrade (it updates the MIDI mapping).
+
+Update 9 (v2.1): fixes from an hour of playing on both decks. The right side now
+works with its own FX unit: the right screen shows unit 2's SINGLE/MULTI, Beat FX
+and Release FX, and picking there no longer changes the left side. Pads pressed on
+the controller light up on the screen. Run `install.bat` again and choose I: it
+adds the right side's lines to the MIDI mapping.

@@ -467,15 +467,15 @@ static void ui_fx_area(int side) {
     char top[4][32];
     double bpm = 0;
     for (int i = 0; i < 4; i++)
-        if (g_decks[i].loaded && (g_fx.channel == 996 + 2 * i || (g_fx.channel == 1014 && g_decks[i].master))) bpm = g_decks[i].bpm;
-    snprintf(top[0], sizeof(top[0]), "BEAT FX  %s", g_fx.found && g_fx.single ? "SINGLE" : "MULTI");
+        if (g_decks[i].loaded && (g_fx[side].channel == 996 + 2 * i || (g_fx[side].channel == 1014 && g_decks[i].master))) bpm = g_decks[i].bpm;
+    snprintf(top[0], sizeof(top[0]), "BEAT FX  %s", g_fx[side].found && g_fx[side].single ? "SINGLE" : "MULTI");
     if (bpm > 0) snprintf(top[1], sizeof(top[1]), "BPM  %.1f", bpm);
     else snprintf(top[1], sizeof(top[1]), "BPM  AUTO");
-    snprintf(top[2], sizeof(top[2]), "BEATS : %s", g_fx.found ? g_fx.slot[0].beat : "--");
+    snprintf(top[2], sizeof(top[2]), "BEATS : %s", g_fx[side].found ? g_fx[side].slot[0].beat : "--");
     snprintf(top[3], sizeof(top[3]), "RELEASE FX");
     for (int k = 0; k < 4; k++) {
-        int on = k < 3 && g_fx.found && g_fx.slot[k].on;
-        const char *name = k < 3 && g_fx.found && g_fx.slot[k].effect >= 0 ? UI_FX[g_fx.slot[k].effect] : k == 3 && g_fx.release[0] ? g_fx.release : "--";
+        int on = k < 3 && g_fx[side].found && g_fx[side].slot[k].on;
+        const char *name = k < 3 && g_fx[side].found && g_fx[side].slot[k].effect >= 0 ? UI_FX[g_fx[side].slot[k].effect] : k == 3 && g_fx[side].release[0] ? g_fx[side].release : "--";
         ui_text(X[k] + Wd[k] / 2, 17, 11, W_SEMI, ST_GREY, AT_CENTER, Wd[k], top[k]);
         ui_button(X[k], 24, Wd[k], 38, "", 16, UI_WHITE, on ? ST_ORANGE : ST_EDGE, ST_FILL);
         ui_text(X[k] + (Wd[k] - 20) / 2, 49, 16, W_SEMI, on ? ST_ORANGE : UI_WHITE, AT_CENTER, Wd[k] - 30, name);
@@ -501,9 +501,9 @@ static void ui_fx_list(int side) {
     /* rekordbox's order, read along the rows */
     int page = g_fxpage[side], pages = rzx_fx_pages();
     for (int k = 0; k < 20; k++) {
-        int x = 8 + k % 5 * 146, y = 100 + k / 5 * 78, fx = rzx_fx_listed(g_fx.single, page * 20 + k);
+        int x = 8 + k % 5 * 146, y = 100 + k / 5 * 78, fx = rzx_fx_listed(g_fx[side].single, page * 20 + k);
         if (fx < 0) continue;
-        int on = g_fx.found && g_fx.slot[open - 1].effect == fx;
+        int on = g_fx[side].found && g_fx[side].slot[open - 1].effect == fx;
         ui_button(x, y, 140, 72, UI_FX[fx], 14, on ? 0x000000 : UI_WHITE, on ? ST_ORANGE : ST_EDGE, on ? ST_ORANGE : ST_FILL);
     }
     char at[16];
@@ -521,7 +521,7 @@ static void ui_release_list(int side) {
     ui_text(400, 88, 14, W_SEMI, UI_WHITE, AT_CENTER, 760, "RELEASE FX SELECT");
     for (int k = 0; k < 3; k++) {
         int x = 10 + k % 4 * 196, y = 100;
-        int on = g_fx.release[0] && !strcmp(g_fx.release, UI_RELEASE[k]);
+        int on = g_fx[side].release[0] && !strcmp(g_fx[side].release, UI_RELEASE[k]);
         ui_button(x, y, 188, 66, UI_RELEASE[k], 15, on ? 0x000000 : UI_WHITE, on ? ST_ORANGE : ST_EDGE, on ? ST_ORANGE : ST_FILL);
     }
     ui_button(8, 420, 80, 28, "CLOSE", 11, UI_WHITE, ST_EDGE, ST_FILL);
@@ -552,8 +552,11 @@ static void ui_pad_area(int i) {
         if (mode == 4) c = 0x8A5A20;
         else if (mode != 0) c = ST_EDGE;
         else if (set) c = hot;
-        rzx_rect(x, y, 193, 72, mode == 0 && set && color ? hot : 0x101113);
-        ui_box(x, y, 193, 72, c);
+        /* a pad being pressed on the controller glows; a quick tap stays lit briefly */
+        int press = (g_pad_held[i] >> k & 1) || (g_pad_at[i][k] && GetTickCount() - (DWORD)g_pad_at[i][k] < 150);
+        rzx_rect(x, y, 193, 72, press ? 0x2F6FD0 : mode == 0 && set && color ? hot : 0x101113);
+        ui_box(x, y, 193, 72, press ? UI_WHITE : c);
+        if (press) { ui_box(x + 1, y + 1, 191, 70, UI_WHITE); ui_box(x + 2, y + 2, 189, 68, UI_WHITE); }
         if (mode == 0) {
             snprintf(s, sizeof(s), "%c", 'A' + k);
             ui_text(x + 10, y + 22, 16, W_BOLD, set ? (color ? 0x000000 : c) : 0x44474D, AT_LEFT, 20, s);
@@ -693,7 +696,7 @@ static void ui_xy_setup(int side, int repeat) {
         static const char *SLOT[3] = {"FX1", "FX2", "FX3"};
         for (int k = 0; k < 3; k++) {
             int y = 72 + k * 56;
-            const char *name = g_fx.found && g_fx.slot[k].effect >= 0 ? UI_FX[g_fx.slot[k].effect] : "--";
+            const char *name = g_fx[side].found && g_fx[side].slot[k].effect >= 0 ? UI_FX[g_fx[side].slot[k].effect] : "--";
             ui_text(424, y + 16, 10, W_SEMI, ST_GREY, AT_LEFT, 60, SLOT[k]);
             ui_button(424, y + 20, 350, 28, name, 13, UI_WHITE, ST_EDGE, ST_FILL);
         }
@@ -715,8 +718,8 @@ static void ui_xy(int side, int repeat) {
     } else {
         /* the 3 Beat FX slots, highlighting whichever one is switched on */
         for (int k = 0; k < 3; k++) {
-            int on = g_fx.found && g_fx.slot[k].effect >= 0 && g_fx.slot[k].on;
-            const char *name = g_fx.found && g_fx.slot[k].effect >= 0 ? UI_FX[g_fx.slot[k].effect] : "--";
+            int on = g_fx[side].found && g_fx[side].slot[k].effect >= 0 && g_fx[side].slot[k].on;
+            const char *name = g_fx[side].found && g_fx[side].slot[k].effect >= 0 ? UI_FX[g_fx[side].slot[k].effect] : "--";
             ui_text(8, 110 + k * 26, 14, W_SEMI, on ? ST_ORANGE : UI_WHITE, AT_LEFT, 180, name);
         }
     }

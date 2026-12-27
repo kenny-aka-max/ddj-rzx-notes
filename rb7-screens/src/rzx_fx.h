@@ -1,4 +1,4 @@
-/* BEAT FX, unit 1, read from rekordbox 7.2.20's own effect panel (multi-FX
+/* BEAT FX, units 1 (left deck side) and 2 (right), read from rekordbox 7.2.20's own effect panel (multi-FX
  * layout): three slots with a name, a beat length and an on button each, and
  * the channel buttons. The panel is a heap object found by its vtable. */
 #define RZX_FX_PANEL_VT  g_prof.vt_fx_panel
@@ -112,12 +112,12 @@ typedef struct {
     char release[24];                 /* the effect on unit 1's RELEASE FX lever */
     int single;                       /* the unit's own Combo FX mode: Single, not Multi */
 } RzxFx;
-static RzxFx g_fx;
+static RzxFx g_fx[2];                  /* [0] = unit 1, left side; [1] = unit 2 */
 
-static volatile uintptr_t g_fx_panel, g_release_panel;
+static volatile uintptr_t g_fx_panel[2], g_release_panel[2];
 /* In Single mode the unit has a panel of its own: the effect's name, on state
  * and beat length hang off the buttons at +0x108 and +0x140. */
-static volatile uintptr_t g_single_panel;
+static volatile uintptr_t g_single_panel[2];
 static volatile uintptr_t g_cfx_panel;
 
 /* The colour FX bar's two mode buttons ("..." and ".") are at +0x130 and +0x138
@@ -135,36 +135,36 @@ static uintptr_t rzx_cfx_button(HANDLE p, uintptr_t panel, int which) {
 }
 
 /* there is a panel per unit; +0x1A8 is the unit number */
-static int rzx_is_release(HANDLE p, uintptr_t base, uintptr_t o) {
+static int rzx_is_release(HANDLE p, uintptr_t base, uintptr_t o, int u) {
     uint32_t unit = 0;
-    return o && g_prof.vt_release > 1 && rzx_q(p, o) == base + g_prof.vt_release && rzx_rd(p, o + 0x1A8, &unit, 4) && unit == 1;
+    return o && g_prof.vt_release > 1 && rzx_q(p, o) == base + g_prof.vt_release && rzx_rd(p, o + 0x1A8, &unit, 4) && unit == u + 1u;
 }
 static volatile LONG g_fx_scanning;
 static HANDLE g_fx_proc;
 static uintptr_t g_fx_base;
 
 /* Both units have the same panels; the unit number, 1 or 2, is at -0x230. */
-static int rzx_fx_unit1(HANDLE p, uintptr_t o) {
+static int rzx_fx_unit(HANDLE p, uintptr_t o, int u) {
     uint32_t unit = 0;
-    return rzx_rd(p, o - 0x230, &unit, 4) && unit == 1;
+    return rzx_rd(p, o - 0x230, &unit, 4) && unit == u + 1u;
 }
 
-static int rzx_fx_is_panel(HANDLE p, uintptr_t base, uintptr_t o) {
-    return o && rzx_q(p, o) == base + RZX_FX_PANEL_VT && rzx_fx_unit1(p, o) &&
+static int rzx_fx_is_panel(HANDLE p, uintptr_t base, uintptr_t o, int u) {
+    return o && rzx_q(p, o) == base + RZX_FX_PANEL_VT && rzx_fx_unit(p, o, u) &&
            rzx_q(p, rzx_q(p, o + 0x28)) == base + RZX_FX_BUTTON_VT;
 }
 
-static int rzx_fx_is_single(HANDLE p, uintptr_t base, uintptr_t o) {
-    return o && g_prof.vt_fx_single > 1 && rzx_q(p, o) == base + g_prof.vt_fx_single && rzx_fx_unit1(p, o) &&
+static int rzx_fx_is_single(HANDLE p, uintptr_t base, uintptr_t o, int u) {
+    return o && g_prof.vt_fx_single > 1 && rzx_q(p, o) == base + g_prof.vt_fx_single && rzx_fx_unit(p, o, u) &&
            rzx_q(p, rzx_q(p, o + 0x108)) == base + RZX_FX_BUTTON_VT;
 }
 
-/* Finds unit 1's panels. */
+/* Finds both units' panels. */
 static DWORD WINAPI rzx_fx_thread(LPVOID unused) {
     (void)unused;
     MEMORY_BASIC_INFORMATION m;
     uint8_t *buf = malloc(1 << 20);
-    uintptr_t at = 0x10000, best = 0, release = 0, single = 0, cfx = 0;
+    uintptr_t at = 0x10000, best[2] = {0, 0}, release[2] = {0, 0}, single[2] = {0, 0}, cfx = 0;
     DWORD began = GetTickCount();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
     while (buf && VirtualQueryEx(g_fx_proc, (LPCVOID)at, &m, sizeof(m))) {
@@ -174,41 +174,47 @@ static DWORD WINAPI rzx_fx_thread(LPVOID unused) {
                 size_t len = end - c < (1 << 20) ? end - c : (1 << 20);
                 rzx_scan_breathe();
                 if (!rzx_rd(g_fx_proc, c, buf, len)) continue;
-                for (size_t i = 0; i < len / 8; i++)
-                    if (!release && g_prof.vt_release > 1 && ((const uint64_t *)buf)[i] == g_fx_base + g_prof.vt_release &&
-                        rzx_is_release(g_fx_proc, g_fx_base, c + i * 8))
-                        release = c + i * 8;
-                    else if (((const uint64_t *)buf)[i] == g_fx_base + RZX_FX_PANEL_VT &&
-                        (!best || c + i * 8 < best) && rzx_fx_is_panel(g_fx_proc, g_fx_base, c + i * 8))
-                        best = c + i * 8;
-                    else if (g_prof.vt_fx_single > 1 && ((const uint64_t *)buf)[i] == g_fx_base + g_prof.vt_fx_single &&
-                        (!single || c + i * 8 < single) && rzx_fx_is_single(g_fx_proc, g_fx_base, c + i * 8))
-                        single = c + i * 8;
-                    else if (!cfx && g_prof.vt_cfx > 1 && ((const uint64_t *)buf)[i] == g_fx_base + g_prof.vt_cfx &&
-                        rzx_cfx_button(g_fx_proc, c + i * 8, 0) && rzx_cfx_button(g_fx_proc, c + i * 8, 1))
-                        cfx = c + i * 8;
+                for (size_t i = 0; i < len / 8; i++) {
+                    uint64_t v = ((const uint64_t *)buf)[i];
+                    uintptr_t o = c + i * 8;
+                    for (int u = 0; u < 2; u++) {
+                        if (!release[u] && g_prof.vt_release > 1 && v == g_fx_base + g_prof.vt_release &&
+                            rzx_is_release(g_fx_proc, g_fx_base, o, u))
+                            release[u] = o;
+                        if (v == g_fx_base + RZX_FX_PANEL_VT && (!best[u] || o < best[u]) && rzx_fx_is_panel(g_fx_proc, g_fx_base, o, u))
+                            best[u] = o;
+                        if (g_prof.vt_fx_single > 1 && v == g_fx_base + g_prof.vt_fx_single && (!single[u] || o < single[u]) &&
+                            rzx_fx_is_single(g_fx_proc, g_fx_base, o, u))
+                            single[u] = o;
+                    }
+                    if (!cfx && g_prof.vt_cfx > 1 && v == g_fx_base + g_prof.vt_cfx &&
+                        rzx_cfx_button(g_fx_proc, o, 0) && rzx_cfx_button(g_fx_proc, o, 1))
+                        cfx = o;
+                }
             }
         if (end <= at) break;
         at = end;
     }
     free(buf);
-    g_fx_panel = best;
-    g_release_panel = release;
-    g_single_panel = single;
+    for (int u = 0; u < 2; u++) {
+        g_fx_panel[u] = best[u];
+        g_release_panel[u] = release[u];
+        g_single_panel[u] = single[u];
+    }
     g_cfx_panel = cfx;
     rzx_log("color fx panel: %s", cfx ? "found" : "not found");
-    rzx_scan_done("fx", began, best != 0, &g_fx_scanning);
+    rzx_scan_done("fx", began, best[0] && best[1], &g_fx_scanning);
     return 0;
 }
 
 /* A slot's effect name as it is right now, for the picker to step by. */
 static HANDLE g_fx_reader;
-static int rzx_fx_name(int slot, char *out, int size) {
-    uintptr_t panel = g_fx_panel, button;
+static int rzx_fx_name(int side, int slot, char *out, int size) {
+    uintptr_t panel = g_fx_panel[side], button;
     out[0] = 0;
     if (!panel || !g_fx_reader) return 0;
-    if (g_fx.single) {
-        uintptr_t single = g_single_panel;
+    if (g_fx[side].single) {
+        uintptr_t single = g_single_panel[side];
         if (!single || slot) return 0;
         button = rzx_q(g_fx_reader, single + 0x108);
     } else button = rzx_q(g_fx_reader, panel + 0x28 + 8 * slot);
@@ -286,14 +292,15 @@ static LRESULT CALLBACK rzx_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     if (m == g_set_msg) {
-        uintptr_t panel = g_fx_panel;
+        int u = (int)w / 3, slot = (int)w % 3;          /* w = unit * 3 + slot */
+        uintptr_t panel = w < 6 ? g_fx_panel[u] : 0;
         int count = 0;
-        /* only on a live unit 1 panel whose list is the one we read */
-        if (g_set_effect && rzx_fx_is_panel(g_fx_reader, g_rb_base, panel) &&
+        /* only on a live panel whose list is the one we read */
+        if (g_set_effect && rzx_fx_is_panel(g_fx_reader, g_rb_base, panel, u) &&
             rzx_rd(g_fx_reader, panel - 872 + 0x370, &count, 4) && count == g_nlisted &&
-            w < 3 && (int)l >= 0 && (int)l < count) {
-            g_set_effect((void *)(panel - 872), (int)w, (int)l);
-            rzx_log("set slot %d to %s", (int)w + 1, g_fx_text[l]);
+            (int)l >= 0 && (int)l < count) {
+            g_set_effect((void *)(panel - 872), slot, (int)l);
+            rzx_log("set unit %d slot %d to %s", u + 1, slot + 1, g_fx_text[l]);
         } else rzx_log("set effect skipped (list of %d, expected %d)", count, g_nlisted);
         return 0;
     }
@@ -328,9 +335,9 @@ static int rzx_post(WPARAM what, LPARAM arg) {
 }
 
 /* asks for slot to be set to entry n; 0 if that cannot be done here */
-static int rzx_fx_set(int slot, int n) {
-    if (!g_set_effect || !g_fx_panel || n >= g_nlisted) return 0;
-    return rzx_post((WPARAM)slot, (LPARAM)n);
+static int rzx_fx_set(int side, int slot, int n) {
+    if (!g_set_effect || !g_fx_panel[side] || n >= g_nlisted) return 0;
+    return rzx_post((WPARAM)(side * 3 + slot), (LPARAM)n);
 }
 
 /* Multi mode: the multi panel (+0x140) is the visible one (juce's flag, bit 1
@@ -348,36 +355,15 @@ static void rzx_cfx_click(int which) {
     if (g_cfx_panel) rzx_post(16, which);
 }
 
-static void rzx_read_fx(HANDLE p, uintptr_t base) {
-    g_fx_reader = p;
-    if (g_cfxmenu == 2) rzx_read_cfx(p);
-    g_rb_base = base;
-    rzx_fx_names(p, base);
-    uintptr_t panel = g_fx_panel;
-    g_fx.found = 0;
-    g_fx.release[0] = 0;
-    uintptr_t release = g_release_panel;
-    uintptr_t single = g_single_panel;
-    int lost = (g_prof.vt_release > 1 && !rzx_is_release(p, base, release)) ||
-               (g_prof.vt_fx_single > 1 && !rzx_fx_is_single(p, base, single));
-    if (!lost && release) rzx_str(p, rzx_q(p, rzx_q(p, release + 0x210) + 0x198), g_fx.release, sizeof(g_fx.release));
-    if (lost && rzx_fx_is_panel(p, base, panel) && InterlockedCompareExchange(&g_fx_scanning, 1, 0) == 0) {
-        g_fx_proc = p;                  /* the scan below looks for both panels */
-        g_fx_base = base;
-        HANDLE t = CreateThread(NULL, 0, rzx_fx_thread, NULL, 0, NULL);
-        if (t) CloseHandle(t);
-        else g_fx_scanning = 0;
-    }
-    if (!rzx_fx_is_panel(p, base, panel)) {
-        if (InterlockedCompareExchange(&g_fx_scanning, 1, 0) == 0) {
-            g_fx_proc = p;
-            g_fx_base = base;
-            HANDLE t = CreateThread(NULL, 0, rzx_fx_thread, NULL, 0, NULL);
-            if (t) CloseHandle(t);
-            else g_fx_scanning = 0;
-        }
-        return;
-    }
+/* one unit's panels into g_fx[u] */
+static void rzx_read_unit(HANDLE p, uintptr_t base, int u) {
+    RzxFx *fx = &g_fx[u];
+    uintptr_t panel = g_fx_panel[u], release = g_release_panel[u], single = g_single_panel[u];
+    char rel[sizeof(fx->release)] = "";
+    if (g_prof.vt_release <= 1 || rzx_is_release(p, base, release, u))
+        if (release) rzx_str(p, rzx_q(p, rzx_q(p, release + 0x210) + 0x198), rel, sizeof(rel));
+    memcpy(fx->release, rel, sizeof(rel));
+    if (!rzx_fx_is_panel(p, base, panel, u)) { fx->found = 0; return; }
     /* the first slot that is switched on, else the first slot */
     int slot = 0;
     uint8_t on = 0;
@@ -393,49 +379,71 @@ static void rzx_read_fx(HANDLE p, uintptr_t base) {
     for (int k = 0; k < 3; k++) {
         uint8_t lit = 0;
         rzx_rd(p, rzx_q(p, panel + 0x28 + 8 * k) + 0x231, &lit, 1);
-        g_fx.slot[k].on = lit == 1;
+        fx->slot[k].on = lit == 1;
         rzx_str(p, rzx_q(p, rzx_q(p, panel + 0x28 + 8 * k) + 0x198), name, sizeof(name));
-        g_fx.slot[k].effect = -1;
+        fx->slot[k].effect = -1;
         for (int i = 0; i < g_nfx; i++)
-            if (!_stricmp(name, RZX_FX_NAMES[i])) g_fx.slot[k].effect = i;
-        g_fx.slot[k].beat[0] = 0;
-        rzx_str(p, rzx_q(p, rzx_q(p, panel + 0x2C8 + 8 * k) + 0x208), g_fx.slot[k].beat, sizeof(g_fx.slot[k].beat));
+            if (!_stricmp(name, RZX_FX_NAMES[i])) fx->slot[k].effect = i;
+        fx->slot[k].beat[0] = 0;
+        rzx_str(p, rzx_q(p, rzx_q(p, panel + 0x2C8 + 8 * k) + 0x208), fx->slot[k].beat, sizeof(fx->slot[k].beat));
     }
-    g_fx.effect = effect;
-    g_fx.on = on;
+    fx->effect = effect;
+    fx->on = on;
     /* Single vs Multi, a field of this same object (found live: the byte at
      * panel-0x280 goes 2 (Multi) <-> 0 (Single) when the unit's own mode is
      * switched; this covers both its Beat FX and Sound Color FX sides). */
     uint8_t mode = 2;
     rzx_rd(p, panel - 0x280, &mode, 1);
-    g_fx.single = mode == 0;
-    g_fx.beat[0] = 0;
-    rzx_str(p, rzx_q(p, rzx_q(p, panel + 0x2C8 + 8 * slot) + 0x208), g_fx.beat, sizeof(g_fx.beat));
-    if (g_fx.single && rzx_fx_is_single(p, base, single)) {
+    fx->single = mode == 0;
+    fx->beat[0] = 0;
+    rzx_str(p, rzx_q(p, rzx_q(p, panel + 0x2C8 + 8 * slot) + 0x208), fx->beat, sizeof(fx->beat));
+    if (fx->single && rzx_fx_is_single(p, base, single, u)) {
         uintptr_t button = rzx_q(p, single + 0x108);
         uint8_t lit = 0;
         rzx_rd(p, button + 0x231, &lit, 1);
         rzx_str(p, rzx_q(p, button + 0x198), name, sizeof(name));
         for (int k = 0; k < 3; k++) {
-            g_fx.slot[k].effect = -1;
-            g_fx.slot[k].on = 0;
-            g_fx.slot[k].beat[0] = 0;
+            fx->slot[k].effect = -1;
+            fx->slot[k].on = 0;
+            fx->slot[k].beat[0] = 0;
         }
         for (int i = 0; i < g_nfx; i++)
-            if (!_stricmp(name, RZX_FX_NAMES[i])) g_fx.slot[0].effect = i;
-        rzx_str(p, rzx_q(p, rzx_q(p, single + 0x140) + 0x208), g_fx.slot[0].beat, sizeof(g_fx.slot[0].beat));
-        g_fx.slot[0].on = lit == 1;
-        g_fx.effect = g_fx.slot[0].effect;
-        g_fx.on = lit == 1;
-        memcpy(g_fx.beat, g_fx.slot[0].beat, sizeof(g_fx.beat));
+            if (!_stricmp(name, RZX_FX_NAMES[i])) fx->slot[0].effect = i;
+        rzx_str(p, rzx_q(p, rzx_q(p, single + 0x140) + 0x208), fx->slot[0].beat, sizeof(fx->slot[0].beat));
+        fx->slot[0].on = lit == 1;
+        fx->effect = fx->slot[0].effect;
+        fx->on = lit == 1;
+        memcpy(fx->beat, fx->slot[0].beat, sizeof(fx->beat));
     }
     /* channels 1-4, sampler, master -> the XZ's channel images */
     static const int IMAGE[6] = {996, 998, 1000, 1002, 1024, 1014};
     uintptr_t unit = rzx_q(p, panel + 0x290);
-    g_fx.channel = 0;
+    fx->channel = 0;
     for (int i = 5; i >= 0; i--) {
         uint8_t lit = 0;
-        if (rzx_rd(p, rzx_q(p, unit + 0x190 + 8 * i) + 0x231, &lit, 1) && lit == 1) g_fx.channel = IMAGE[i];
+        if (rzx_rd(p, rzx_q(p, unit + 0x190 + 8 * i) + 0x231, &lit, 1) && lit == 1) fx->channel = IMAGE[i];
     }
-    g_fx.found = 1;
+    fx->found = 1;
+}
+
+
+static void rzx_read_fx(HANDLE p, uintptr_t base) {
+    g_fx_reader = p;
+    if (g_cfxmenu == 2) rzx_read_cfx(p);
+    g_rb_base = base;
+    rzx_fx_names(p, base);
+    int lost = 0;
+    for (int u = 0; u < 2; u++) {
+        lost |= !rzx_fx_is_panel(p, base, g_fx_panel[u], u) ||
+                (g_prof.vt_release > 1 && !rzx_is_release(p, base, g_release_panel[u], u)) ||
+                (g_prof.vt_fx_single > 1 && !rzx_fx_is_single(p, base, g_single_panel[u], u));
+        rzx_read_unit(p, base, u);
+    }
+    if (lost && InterlockedCompareExchange(&g_fx_scanning, 1, 0) == 0) {
+        g_fx_proc = p;                  /* the scan looks for every panel */
+        g_fx_base = base;
+        HANDLE t = CreateThread(NULL, 0, rzx_fx_thread, NULL, 0, NULL);
+        if (t) CloseHandle(t);
+        else g_fx_scanning = 0;
+    }
 }
