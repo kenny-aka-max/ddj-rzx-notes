@@ -60,3 +60,14 @@ works with its own FX unit: the right screen shows unit 2's SINGLE/MULTI, Beat F
 and Release FX, and picking there no longer changes the left side. Pads pressed on
 the controller light up on the screen. Run `install.bat` again and choose I: it
 adds the right side's lines to the MIDI mapping.
+
+Update 10 (v2.2): stems and browsing.
+
+- Stem controls on the side screens when stem separation is on in rekordbox:
+  either SHIFT + TRIM / HI / MID / LOW, or the STEMS button and touch.
+- Track list with artist, BPM and key, and a tick on played tracks.
+- BACK shows the Collection columns (Date Added, Genre, Artist, Album and their
+  sublevels) and the folders; the screen follows the knob through them.
+- Fixed: a playlist or filtered list could show songs that were not in it.
+
+Run `install.bat` again and choose I: it adds the stem lines to the MIDI mapping.

@@ -113,3 +113,16 @@ Protocol: [screen-protocol.md](../../docs/screen-protocol.md) and
 ## Vinyl mode
 Vinyl mode is read from what rekordbox sends to the controller: note `0x3A`,
 channel = deck, non-zero = on. (Not yet tested with hardware.)
+
+## Browsing (added in v2.2)
+Offsets on 7.3.0 and 7.2.20; class names are looked up at start-up.
+
+- Components: `+0x30` parent, `+0x38` x, y, width, height, `+0xE8` flags
+  (bit 1 = visible). Hidden pages keep their lists, so check the whole chain.
+- Track lists (`CustomTableListBox@browse`): every page has one; use the visible
+  one. Its model holds its own track records at `+0x128`.
+- Folder trees (`CustomTreeView@browse`): `+0x148` root item. Item: `+0x28` view,
+  `+0x38` children, `+0x60` bit 0 selected, `+0xE8` name (7.2.20: all 8 earlier).
+- Collection columns (`BrowseCategoryFilterTable@browse`, model 288 bytes in):
+  object `+0x148` list box, `+0x160` label, `+0x168` row names. List box:
+  `+0x120` rows, `+0x130` selected.

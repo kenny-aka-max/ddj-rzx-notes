@@ -61,6 +61,18 @@ function Install-Into($dir) {
             [IO.File]::WriteAllText($map, $text, (New-Object Text.UTF8Encoding($false)))
             Write-Host "Effect select controls added to $map"
         }
+        # Stems by SHIFT + TRIM / HI / MID / LOW: the add-on sends these numbers.
+        $text = [IO.File]::ReadAllText($map)
+        if ($text -notmatch ',B04A,0,1,2,3,') {
+            if (-not (Test-Path "$map.bak")) { Copy-Item $map "$map.bak" }
+            if (-not $text.EndsWith("`n")) { $text += "`r`n" }
+            $text += "ActivePartBass,ActivePartBass,Button,B04A,0,1,2,3,B04A,0,1,2,3,,Stem BASS mute`r`n"
+            $text += "PartIsolatorVocal,PartIsolatorVocal,KnobSliderHiRes,B04D,0,1,2,3,,,,,,Fast,Stem VOCAL level`r`n"
+            $text += "PartIsolatorInst,PartIsolatorInst,KnobSliderHiRes,B04E,0,1,2,3,,,,,,Fast,Stem INST level`r`n"
+            $text += "PartIsolatorDrums,PartIsolatorDrums,KnobSliderHiRes,B04F,0,1,2,3,,,,,,Fast,Stem DRUMS level`r`n"
+            [IO.File]::WriteAllText($map, $text, (New-Object Text.UTF8Encoding($false)))
+            Write-Host "Stem controls added to $map"
+        }
     }
 }
 function Get-State($dir) {

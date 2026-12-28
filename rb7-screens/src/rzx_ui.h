@@ -543,6 +543,7 @@ static void ui_pad_area(int i) {
      * on fills the whole pad with its colour, as on the real play screen.
      * We have no MIDI note for it, so it is a local-only, display-only toggle. */
     int color = !g_color_off[i];
+    if (g_stems_on) ui_button(444, 80, 170, 24, "STEMS", 11, UI_WHITE, ST_EDGE, ST_FILL);
     ui_button(622, 80, 170, 24, "COLOR", 11, color ? 0x000000 : UI_WHITE, ST_EDGE, color ? ST_ORANGE : ST_FILL);
     for (int k = 0; k < 8; k++) {
         int x = 8 + k % 4 * 197, y = 116 + k / 4 * 76;
@@ -739,6 +740,72 @@ static void ui_xy(int side, int repeat) {
     }
 }
 
+/* What the knobs do while SHIFT is held, top to bottom as on the mixer. */
+static void ui_stems(int deck) {
+    static const char *KNOB[4] = {"TRIM", "HI", "MID", "LOW"};
+    static const char *STEM[4] = {"BASS", "VOCAL", "INST", "DRUMS"};
+    static const uint32_t COL[4] = {0xD81B8C, 0x18D018, 0xE01C10, 0x4050FF};
+    char s[32];
+    rzx_rect(0, 0, 800, 272, 0x101113);
+    snprintf(s, sizeof(s), "STEMS  -  DECK %d", deck + 1);
+    ui_text(16, 30, 18, W_SEMI, UI_WHITE, AT_LEFT, 300, s);
+    ui_text(690, 30, 13, W_SEMI, ST_GREY, AT_RIGHT, 440, "TAP A NAME TO CUT, SLIDE A BAR, OR SHIFT + KNOB");
+    ui_button(712, 8, 80, 30, "CLOSE", 12, UI_WHITE, ST_EDGE, ST_FILL);
+    for (int k = 0; k < 4; k++) {
+        int y = 44 + k * 56, v = g_stem_level[deck][k];
+        ui_box(8, y, 784, 50, ST_EDGE);
+        if (k == 0 && g_stems3) {
+            ui_text(400, y + 31, 14, W_SEMI, ST_GREY, AT_CENTER, 760, "3 STEMS: TRIM WORKS AS USUAL");
+            continue;
+        }
+        rzx_rect(8, y, 8, 50, COL[k]);
+        ui_text(30, y + 32, 18, W_BOLD, UI_WHITE, AT_LEFT, 90, KNOB[k]);
+        ui_text(130, y + 32, 18, W_SEMI, COL[k], AT_LEFT, 140, STEM[k]);
+        if (k == 0) {
+            int off = g_bass_off[deck];
+            ui_button(290, y + 9, 120, 32, "ON", 15, off ? ST_GREY : 0x000000, ST_EDGE, off ? ST_FILL : COL[k]);
+            ui_button(416, y + 9, 120, 32, "MUTED", 15, off ? 0x000000 : ST_GREY, ST_EDGE, off ? UI_WHITE : ST_FILL);
+            ui_text(778, y + 31, 12, W_SEMI, ST_GREY, AT_RIGHT, 220, "LEFT MUTES, RIGHT ON");
+        } else {
+            rzx_rect(210, y + 19, 350, 12, ST_FILL);
+            rzx_rect(210, y + 19, v * 350 / 8192, 12, COL[k]);        /* full = as recorded */
+            rzx_rect(207 + v * 350 / 8192, y + 11, 6, 28, UI_WHITE);
+            if (v < 200) snprintf(s, sizeof(s), "OFF");
+            else snprintf(s, sizeof(s), "%d%%", v * 100 / 8192);
+            ui_text(636, y + 32, 16, W_SEMI, UI_WHITE, AT_RIGHT, 64, s);
+            int fading = g_stem_ramp[deck][k] && g_stem_ramp_ms[deck][k] > 1;
+            ui_button(646, y + 7, 66, 36, "RESET", 11, UI_WHITE, ST_EDGE, ST_FILL);
+            ui_button(718, y + 7, 68, 36, "FADE", 11, fading ? 0x000000 : UI_WHITE, ST_EDGE, fading ? ST_ORANGE : ST_FILL);
+        }
+    }
+    rzx_rect(0, 272, 800, 2, ST_EDGE);
+}
+
+/* The deck whose STEMS this side's screen shows, or -1. A knob turned with
+ * either SHIFT brings up that channel's deck, also one hidden behind the deck
+ * on the screen; else a moment of the shown deck's own SHIFT, or the button. */
+static int ui_stems_deck(int side) {
+    if (!g_stems_on) return -1;
+    int shown = (int)g_side_deck[side], turned = -1;
+    DWORD first = 0, latest = 0;
+    /* tick differences are signed: another thread may stamp one after we look */
+    for (int i = 0; i < 4; i++) {                  /* when the first SHIFT went down */
+        DWORD down = (DWORD)g_shift[i];
+        if (down && (!first || (LONG)(down - first) < 0)) first = down;
+    }
+    for (int i = side; first && i < 4; i += 2) {   /* the last knob turned since */
+        DWORD moved = (DWORD)g_stem_moved[i];
+        if (moved && (LONG)(moved - first) >= 0 && (turned < 0 || (LONG)(moved - latest) > 0)) {
+            turned = i;
+            latest = moved;
+        }
+    }
+    if (turned >= 0) return turned;
+    DWORD own = (DWORD)g_shift[shown];
+    if ((own && (LONG)(GetTickCount() - own) > 400) || (g_stem_open[side] && !g_sview[side])) return shown;
+    return -1;
+}
+
 static void ui_side(int i, int side) {
     rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x000000);
     int view = g_sview[side];
@@ -757,6 +824,8 @@ static void ui_side(int i, int side) {
     }
     ui_track_area(i, 278);
     if (view != 1) { ui_fx_list(side); ui_release_list(side); }
+    int stems = ui_stems_deck(side);
+    if (stems >= 0) ui_stems(stems);
 }
 
 /* ---- middle screen: WAVEFORM ---- */
@@ -799,31 +868,59 @@ static void ui_middle(void) {
 }
 
 /* ---- middle screen: BROWSE ---- */
-static void ui_browse(void) {
+static void ui_folders(void) {
     char s[32];
+    rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x000000);
+    ui_text(12, 22, 16, W_SEMI, UI_WHITE, AT_LEFT, 200, "FOLDERS");
+    snprintf(s, sizeof(s), "%d / %d", g_tree.sel + 1, g_tree.rows);
+    ui_text(788, 22, 14, W_SEMI, ST_GREY, AT_RIGHT, 160, s);
+    rzx_rect(8, 49, 784, 1, ST_EDGE);
+    for (int k = 0; k < g_tree.n; k++) {
+        int y = 52 + k * 34, sel = g_tree.first + k == g_tree.sel;
+        int x = 20 + 30 * (g_tree.row[k].depth < 8 ? g_tree.row[k].depth : 8);
+        rzx_rect(8, y, 784, 32, sel ? 0x1D4F91 : k % 2 ? 0x0C0D0F : 0x000000);
+        if (sel) rzx_rect(8, y, 4, 32, 0x6FB4FF);
+        ui_text(x + 8, y + 22, 14, W_SEMI, g_tree.row[k].open ? 0x8FC7FF : ST_GREY, AT_CENTER, 24,
+                g_tree.row[k].open ? "\xe2\x96\xbc" : "\xe2\x80\xa2");
+        ui_text(x + 30, y + 22, 17, W_SEMI, UI_WHITE, AT_LEFT, 780 - x - 30, g_tree.row[k].name);
+    }
+}
+
+static void ui_browse(void) {
+    char s[320];
+    int picked = -1;
+    if (g_tree_mode) { ui_folders(); return; }
     rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x000000);
     ui_text(12, 22, 16, W_SEMI, UI_WHITE, AT_LEFT, 200, "BROWSE");
     snprintf(s, sizeof(s), "%d / %d", g_browse.sel + 1, g_browse.rows);
     ui_text(788, 22, 14, W_SEMI, ST_GREY, AT_RIGHT, 160, s);
-    int picked = -1;
+    ui_text(56, 44, 11, W_SEMI, ST_GREY, AT_LEFT, 80, "TITLE");
+    ui_text(438, 44, 11, W_SEMI, ST_GREY, AT_LEFT, 80, "ARTIST");
+    ui_text(728, 44, 11, W_SEMI, ST_GREY, AT_RIGHT, 80, "BPM");
+    ui_text(788, 44, 11, W_SEMI, ST_GREY, AT_RIGHT, 40, "KEY");
+    rzx_rect(8, 49, 784, 1, ST_EDGE);
     for (int k = 0; k < g_browse.n; k++) {
-        int y = 34 + k * 34, sel = g_browse.first + k == g_browse.sel;
+        int y = 52 + k * 34, sel = g_browse.first + k == g_browse.sel;
+        int played = g_browse.row[k].played;          /* green, with a tick */
+        uint32_t dim = sel ? UI_WHITE : ST_GREY, name = played ? (sel ? 0x8CFF8C : 0x3FCB4F) : UI_WHITE;
         if (sel) picked = k;
-        rzx_rect(8, y, 504, 32, sel ? 0xE8E8EA : k % 2 ? 0x1E1F23 : 0x141518);
-        snprintf(s, sizeof(s), "%d", g_browse.first + k + 1);
-        ui_text(34, y + 21, 13, W_SEMI, sel ? 0x000000 : ST_GREY, AT_CENTER, 40, s);
-        ui_text(60, y + 22, 15, W_SEMI, sel ? 0x000000 : UI_WHITE, AT_LEFT, 444, g_browse.row[k].title);
+        rzx_rect(8, y, 784, 32, sel ? 0x1D4F91 : k % 2 ? 0x0C0D0F : 0x000000);
+        if (sel) rzx_rect(8, y, 4, 32, 0x6FB4FF);
+        if (played) snprintf(s, sizeof(s), "\xe2\x9c\x93");
+        else snprintf(s, sizeof(s), "%d", g_browse.first + k + 1);
+        ui_text(32, y + 21, played ? 16 : 12, W_SEMI, played ? name : dim, AT_CENTER, 40, s);
+        ui_text(56, y + 22, 16, W_SEMI, name, AT_LEFT, 370, g_browse.row[k].title);
+        ui_text(438, y + 22, 14, W_REG, sel ? UI_WHITE : 0xB4B7BD, AT_LEFT, 228, g_browse.row[k].artist);
+        if (g_browse.row[k].bpm > 0) snprintf(s, sizeof(s), "%.1f", g_browse.row[k].bpm / 100.0);
+        else snprintf(s, sizeof(s), "--");
+        ui_text(728, y + 22, 15, W_SEMI, UI_WHITE, AT_RIGHT, 60, s);
+        ui_text(788, y + 22, 14, W_SEMI, sel ? UI_WHITE : 0x8FC7FF, AT_RIGHT, 52, g_browse.row[k].key);
     }
-    rzx_rect(516, 34, 276, 440, 0xE6E6E8);
-    if (picked >= 0) {
-        ui_text(528, 62, 17, W_SEMI, 0x111111, AT_LEFT, 252, g_browse.row[picked].title);
-        ui_text(528, 92, 15, W_REG, 0x111111, AT_LEFT, 252, g_browse.row[picked].artist);
-        snprintf(s, sizeof(s), "%.2f BPM", g_browse.row[picked].bpm / 100.0);
-        ui_text(528, 122, 15, W_REG, 0x111111, AT_LEFT, 252, s);
-        ui_text(528, 152, 15, W_REG, 0x111111, AT_LEFT, 252, g_browse.picked.key);
-        ui_text(528, 182, 15, W_REG, 0x111111, AT_LEFT, 252, g_browse.picked.genre);
-        ui_text(528, 212, 15, W_REG, 0x111111, AT_LEFT, 252, g_browse.picked.album);
-        ui_text(528, 242, 17, W_REG, 0x111111, AT_LEFT, 252, ui_stars(g_browse.picked.rating));
-        ui_text(528, 272, 15, W_REG, 0x111111, AT_LEFT, 252, g_browse.picked.comment);
+    rzx_rect(8, 430, 784, 1, ST_EDGE);
+    if (picked >= 0) {                  /* the rest of what is known about the selected track */
+        ui_text(12, 450, 13, W_REG, 0xB4B7BD, AT_LEFT, 250, g_browse.picked.genre);
+        ui_text(280, 450, 13, W_REG, 0xB4B7BD, AT_LEFT, 380, g_browse.picked.album);
+        ui_text(788, 452, 15, W_REG, UI_WHITE, AT_RIGHT, 100, ui_stars(g_browse.picked.rating));
+        ui_text(12, 472, 13, W_REG, ST_GREY, AT_LEFT, 776, g_browse.picked.comment);
     }
 }

@@ -15,7 +15,7 @@ typedef struct {
     uintptr_t bpm, anlz, title, uiplayer;   /* static bases, relative to rekordbox.exe */
     uintptr_t bpm_obj, title_path0, title_path1, title_tail0, title_tail1;
     uintptr_t artist;                       /* beside the title; 0 = not known */
-    uintptr_t vt_cue, vt_fx_panel, vt_fx_button, vt_row, vt_list, vt_model, vt_record, vt_release, vt_fx_single, vt_cfx;
+    uintptr_t vt_cue, vt_fx_panel, vt_fx_button, vt_row, vt_list, vt_model, vt_record, vt_release, vt_fx_single, vt_cfx, vt_tree, vt_filter;
 } RzxProfile;
 
 static const struct { const char *version; RzxProfile p; } RZX_BUILTIN[] = {
@@ -32,7 +32,7 @@ static const struct { const char *version; RzxProfile p; } RZX_BUILTIN[] = {
 static const struct { const char *name; size_t at; } RZX_FIELDS[] = {
     RZX_F(bpm), RZX_F(anlz), RZX_F(title), RZX_F(uiplayer), RZX_F(bpm_obj), RZX_F(title_path0),
     RZX_F(title_path1), RZX_F(title_tail0), RZX_F(title_tail1), RZX_F(artist), RZX_F(vt_cue),
-    RZX_F(vt_fx_panel), RZX_F(vt_fx_button), RZX_F(vt_row), RZX_F(vt_list), RZX_F(vt_model), RZX_F(vt_record), RZX_F(vt_release), RZX_F(vt_fx_single), RZX_F(vt_cfx),
+    RZX_F(vt_fx_panel), RZX_F(vt_fx_button), RZX_F(vt_row), RZX_F(vt_list), RZX_F(vt_model), RZX_F(vt_record), RZX_F(vt_release), RZX_F(vt_fx_single), RZX_F(vt_cfx), RZX_F(vt_tree), RZX_F(vt_filter),
 };
 #define RZX_NFIELDS ((int)(sizeof(RZX_FIELDS) / sizeof(RZX_FIELDS[0])))
 
@@ -42,6 +42,8 @@ static const struct { size_t field; const char *name; uint32_t at; } RZX_CLASSES
     { offsetof(RzxProfile, vt_fx_panel),  ".?AVRbxMultiFxUnitPanel@effectGui@@", 872 },
     { offsetof(RzxProfile, vt_fx_single), ".?AVRbxSingleFxUnitPanel@effectGui@@", 872 },
     { offsetof(RzxProfile, vt_cfx), ".?AVCFXPanel@effectGui@@", 0 },
+    { offsetof(RzxProfile, vt_tree),      ".?AVCustomTreeView@browse@@",       0 },
+    { offsetof(RzxProfile, vt_filter),    ".?AVBrowseCategoryFilterTable@browse@@",   288 },
     { offsetof(RzxProfile, vt_fx_button), ".?AVFxOnButton@effectGui@@",         0 },
     { offsetof(RzxProfile, vt_row),       ".?AUCue@analyzer@@",                 0 },
     { offsetof(RzxProfile, vt_list),      ".?AVCustomTableListBox@browse@@",    240 },

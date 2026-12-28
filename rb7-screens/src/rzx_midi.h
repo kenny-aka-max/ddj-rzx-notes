@@ -143,7 +143,19 @@ static volatile LONG g_pick_release, g_pick_release_want, g_pick_release_left;
 static volatile LONG g_zoom = 2;         /* index into RZX_ZOOM */
 static const double RZX_ZOOM[6] = { 1, 1.5, 2, 3, 4, 6 };   /* waveform entries per pixel */
 static volatile LONG g_browse_at;        /* tick of the last browse movement, 0 = none */
+static volatile LONG g_back_at, g_push_at;   /* BACK and the browse knob's push, last pressed */
 static volatile LONG g_pad_held[4], g_pad_at[4][8];   /* pads pressed on the controller */
+/* Stems by SHIFT + a mixer channel's knobs: [deck][TRIM, HI, MID, LOW] */
+static volatile LONG g_stems_on;                 /* track separation is enabled in rekordbox */
+static volatile LONG g_stems3;                   /* 3 stems: no separate BASS */
+static volatile LONG g_shift[4];                 /* tick SHIFT went down, 0 = up */
+static volatile LONG g_stem_moved[4];            /* tick a stem knob last moved */
+static volatile LONG g_stem_level[4][4] = {{8192, 8192, 8192, 8192}, {8192, 8192, 8192, 8192},
+                                           {8192, 8192, 8192, 8192}, {8192, 8192, 8192, 8192}};
+static volatile LONG g_bass_off[4];
+static volatile LONG g_stem_open[2];             /* opened by the STEMS button, per side */
+/* RESET / FADE: tick it was asked for (0 = none) and how long to take, ms */
+static volatile LONG g_stem_ramp[4][4], g_stem_ramp_ms[4][4];
 /* Button presses seen, for the log (the callback itself must not write files). */
 static volatile DWORD g_midi_seen[64];
 static volatile LONG g_midi_seen_n;
@@ -171,6 +183,12 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
         /* browse knob turn (B6 40) or push (96 41) */
         if ((status == 0xB6 && note == 0x40) || (status == 0x96 && note == 0x41 && vel))
             InterlockedExchange(&g_browse_at, GetTickCount() | 1);
+        if (status == 0x96 && note == 0x65 && vel) {        /* BACK: to the folders */
+            InterlockedExchange(&g_back_at, GetTickCount() | 1);
+            InterlockedExchange(&g_browse_at, GetTickCount() | 1);
+        }
+        if ((status == 0x96 || (status & 0xFC) == 0x90) && note == 0x41 && vel)
+            InterlockedExchange(&g_push_at, GetTickCount() | 1);
         if (status == 0xB6 && ((note >= 0x17 && note <= 0x1A) || (note >= 0x37 && note <= 0x3A))) {
             static LONG high[4];
             if (note < 0x37) high[note - 0x17] = vel;
@@ -187,7 +205,8 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
         if (status >= 0x90 && status <= 0x93 && vel) {
             static const unsigned char MODE[8] = { 0x1B, 0x1E, 0x20, 0x22, 0x69, 0x6B, 0x6D, 0x6F };
             for (int m = 0; m < 8; m++)
-                if (note == MODE[m]) { InterlockedExchange(&g_pads[status & 3], m); InterlockedExchange(&g_sview[status & 1], 0); }
+                if (note == MODE[m]) { InterlockedExchange(&g_pads[status & 3], m); InterlockedExchange(&g_sview[status & 1], 0);
+                                      InterlockedExchange(&g_stem_open[status & 1], 0); }
             /* the buttons around the side screens (DDJ-RZX.midi.csv) */
             int side = status & 1;
             if (note == 0x74) InterlockedExchange(&g_sview[side], 0);

@@ -9,9 +9,28 @@ running rekordbox and draws its own 800x480 screens for the controller.
 Unofficial. Not affiliated with Pioneer DJ / AlphaTheta. The artwork on the
 screens is drawn by this code; it contains no Pioneer or rekordbox files or code.
 
+## Screenshots
+
+Drawn by this code with made-up tracks.
+
+| | |
+|---|---|
+| ![Waveforms](../docs/images/rb7-waveforms.jpg) | ![Track list](../docs/images/rb7-browse.jpg) |
+| Middle screen: waveforms | Track list; played tracks are ticked |
+| ![Collection columns](../docs/images/rb7-collection.jpg) | ![Genres](../docs/images/rb7-genres.jpg) |
+| BACK on the Collection tab | Inside Genre |
+| ![Folders](../docs/images/rb7-folders.jpg) | ![STEMS button](../docs/images/rb7-stems-button.jpg) |
+| Playlist folders | Side screen with the STEMS button |
+| ![4 stems](../docs/images/rb7-stems-4.jpg) | ![3 stems](../docs/images/rb7-stems-3.jpg) |
+| Stems, 4-stem setting | Stems, 3-stem setting |
+
 ## What you get
 - Middle screen: scrolling waveforms for 2 or 4 decks, horizontal or vertical,
   with SYNC/MASTER; track browser with artist, BPM, key, genre, album, rating, comment.
+- Browsing: the track list you are looking at, folders and playlists, and the
+  Collection columns (Date Added, Genre, Artist, Album and their sublevels).
+- Stems (when stem separation is on in rekordbox): a stem screen on each side,
+  by knob or touch.
 - Side screens: the pads of the selected mode (hot cue names and colours, Pad
   FX, sampler names, beat jump), BEAT FX selectors, RELEASE FX, time, tempo,
   BPM, loop, overview with hot and memory cues; track info, memory cue list,
@@ -28,6 +47,30 @@ Download the zip from Releases, unzip, then:
 Remove with `install.bat`, `U`. A rekordbox update installs into a new folder,
 so it starts clean.
 
+## Browsing
+- Turn the browse knob: the middle screen shows what rekordbox is moving through.
+- **BACK:** the Collection columns, if the Collection tab is open. Again: one
+  column to the left, then the folders.
+- **Push the knob:** opens the next column or a folder; otherwise goes to the
+  track list.
+- A tick marks tracks that have played for a minute on a deck since rekordbox
+  started.
+
+## Stems
+Shown only when stem separation is enabled in rekordbox.
+
+| Hold either SHIFT and turn | Controls |
+|---|---|
+| TRIM | BASS (on / muted; with 4 stems only, else TRIM works as usual) |
+| HI | VOCAL |
+| MID | INST |
+| LOW | DRUMS |
+
+The knobs of any mixer channel work with either SHIFT, and the stem screen shows
+which deck they are changing. It opens while SHIFT is held or from the STEMS
+button. There you can tap a name to cut it, slide a bar, RESET it at once, or
+FADE it back.
+
 ## Try it without the controller
 The emulator shows the three screens in a window on the same PC.
 
@@ -43,8 +86,9 @@ Close the emulator before using the real controller.
 ## Status
 | | |
 |---|---|
-| 7.3.0 | data checked against rekordbox's window; confirmed working on real hardware |
-| 7.2.20 | data checked from the running program, newest additions included; screens work on real hardware with an earlier build |
+| 7.3.0 | data checked against rekordbox's window; confirmed working on real hardware (see below) |
+| New in v2.2 | stems, the stem screens, the new track list and following the knob through the Collection list were tried on real hardware during development. The final submenu, playlist-list and folder changes were compared with rekordbox 7.3.0 on a virtual screen only. 3-stem mode has not been tried in rekordbox |
+| 7.2.20 | data checked from the running program, newest additions included; screens work on real hardware with an earlier build. v2.2 browsing: only the track list, Collection list and folders were checked, without the controller |
 | Confirmed working on real hardware (7.3.0 and 7.2.20) | needle search; Beat FX picking on all three slots; Release FX picking; Combo FX HOLD, knob return and setup menu; Sound Color FX SINGLE and MULTI buttons, their lamps and setting screens; the COLOR screen button; the controller's physical TIME MODE button, which changes both time mode and auto cue (hold); both sides' own FX units; pads lighting up when pressed; screens at 60fps |
 | Tested OS | Windows 11 (by the author); reported working on Windows 10 by a user |
 | Known gaps | Sampler Repeat's sideways (beats) axis sends nothing; Sound Color FX names on the setup menu are fixed; the Multi setting screen has no ON/OFF row; effects cannot be reassigned to the six Single mode buttons; no deck video; controller utility settings not covered; the on-screen AUTO CUE and MT (Master Tempo) buttons do nothing on hardware (use the physical button for auto cue) |
@@ -69,7 +113,7 @@ Close the emulator before using the real controller.
       handshake=1        0 = leave the controller's MIDI output to rekordbox
       (name=hex lines)   addresses for a version that is not built in
 - The installer adds lines to rekordbox's `MidiMappings\DDJ-RZX.midi.csv`
-  (needle search and effect selection) and keeps the original as `.bak`;
+  (needle search, effect selection and stems) and keeps the original as `.bak`;
   uninstalling puts it back.
 - Picking a Beat FX for slots 2 and 3, and the SINGLE/MULTI buttons, have no
   MIDI control, so the DLL calls rekordbox's own code for them. It looks for

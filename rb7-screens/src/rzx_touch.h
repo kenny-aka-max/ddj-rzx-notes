@@ -159,6 +159,28 @@ static void rzx_tap(int screen, int x, int y) {
         else if (x >= 730 && y < 44) InterlockedExchange(&g_xy_hold[side], !g_xy_hold[side]);   /* HOLD */
         return;
     }
+    if (ui_stems_deck(side) >= 0 && y < 272) {          /* STEMS: the bars themselves are dragged */
+        deck = ui_stems_deck(side);
+        if (x >= 712 && y < 40) { InterlockedExchange(&g_stem_open[side], 0); return; }
+        int k = y >= 44 ? (y - 44) / 56 : -1;
+        if (k == 0 && g_stems3) {
+            return;
+        } else if (k == 0 && ((x >= 290 && x < 410 && g_bass_off[deck]) || (x >= 416 && x < 536 && !g_bass_off[deck]))) {
+            InterlockedExchange(&g_bass_off[deck], !g_bass_off[deck]);
+            rzx_press(0xB0 + deck, 0x4A);
+        } else if (k == 0 && x < 200) {                  /* the word BASS: mute, unmute */
+            InterlockedExchange(&g_bass_off[deck], !g_bass_off[deck]);
+            rzx_press(0xB0 + deck, 0x4A);
+        } else if (k >= 1 && k <= 3 && x < 200) {        /* a stem's name: cut, or back if already cut */
+            InterlockedExchange(&g_stem_ramp_ms[deck][k], g_stem_level[deck][k] > 0 ? 0 : 1);
+            InterlockedExchange(&g_stem_ramp[deck][k], (LONG)(GetTickCount() | 1));
+        } else if (k >= 1 && k <= 3 && x >= 646) {       /* RESET at once, FADE over four beats */
+            float bpm = g_decks[deck].bpm;
+            InterlockedExchange(&g_stem_ramp_ms[deck][k], x < 715 ? 1 : bpm > 40 ? (LONG)(240000 / bpm) : 2000);
+            InterlockedExchange(&g_stem_ramp[deck][k], (LONG)(GetTickCount() | 1));
+        }
+        return;
+    }
     int open = g_fxlist[side];
     if (open) {                                       /* the full-screen page takes the next tap */
         if (x >= 742 && y >= 100 && y < 406) {          /* page up, page down */
@@ -195,6 +217,10 @@ static void rzx_tap(int screen, int x, int y) {
     if (view != 1 && y < 70) {
         if (x >= 590) InterlockedExchange(&g_releaselist[side], 1);
         else if (x < 196 || !g_fx[side].single) rzx_fx_open(side, x / 196);
+        return;
+    }
+    if (view == 0 && g_stems_on && x >= 444 && x < 614 && y >= 80 && y < 104) {     /* STEMS */
+        InterlockedExchange(&g_stem_open[side], 1);
         return;
     }
     if (view == 0 && x >= 622 && x < 792 && y >= 80 && y < 104) {     /* COLOR */

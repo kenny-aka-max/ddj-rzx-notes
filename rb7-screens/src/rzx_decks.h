@@ -52,6 +52,7 @@ static RzxDeck g_decks[4];
 static volatile LONG g_flip_remain[4];   /* time display toggled by a tap or button */
 static volatile LONG g_flip_cue[4];      /* auto cue, the same way */
 static volatile LONG g_browse_at;        /* tick of the last browse movement, 0 = none */
+static volatile LONG g_back_at, g_push_at;   /* BACK and the browse knob's push, last pressed */
 static volatile LONG g_side_deck[2] = { 0, 1 };   /* deck shown on the left / right screen */
 static volatile LONG g_vinyl[4];         /* 0 = not told yet, 1 = vinyl mode, 2 = off */
 static volatile LONG g_pads[4];          /* pad mode per deck, 0 = hot cue, in note order */
@@ -64,6 +65,17 @@ static const double RZX_ZOOM[6] = { 1, 1.5, 2, 3, 4, 6 };   /* waveform entries 
 static volatile LONG g_releaselist[2], g_color_off[4] = {1, 1, 1, 1};
 static volatile LONG g_xy_setup[2], g_xy_hold[2], g_cfxmenu, g_cfxpick;
 static volatile LONG g_pad_held[4], g_pad_at[4][8];
+/* Stems by SHIFT + a mixer channel's knobs: [deck][TRIM, HI, MID, LOW] */
+static volatile LONG g_stems_on;                 /* track separation is enabled in rekordbox */
+static volatile LONG g_stems3;                   /* 3 stems: no separate BASS */
+static volatile LONG g_shift[4];                 /* tick SHIFT went down, 0 = up */
+static volatile LONG g_stem_moved[4];            /* tick a stem knob last moved */
+static volatile LONG g_stem_level[4][4] = {{8192, 8192, 8192, 8192}, {8192, 8192, 8192, 8192},
+                                           {8192, 8192, 8192, 8192}, {8192, 8192, 8192, 8192}};
+static volatile LONG g_bass_off[4];
+static volatile LONG g_stem_open[2];             /* opened by the STEMS button, per side */
+/* RESET / FADE: tick it was asked for (0 = none) and how long to take, ms */
+static volatile LONG g_stem_ramp[4][4], g_stem_ramp_ms[4][4];
 #endif
 /* the reader writes g_decks exclusively; the three screen threads draw shared */
 static SRWLOCK g_deck_lock = SRWLOCK_INIT;
@@ -292,6 +304,8 @@ static void rzx_read_settings(void) {
     text[len] = 0;
     if (!strstr(text, "</PROPERTIES>")) return;     /* caught half written: retry */
     seen = at.ftLastWriteTime;
+    InterlockedExchange(&g_stems_on, strstr(text, "name=\"TrackSeparationEnable\" val=\"1\"") != NULL);
+    InterlockedExchange(&g_stems3, strstr(text, "name=\"Enable4Stems\" val=\"0\"") != NULL);
     for (int i = 0; i < 4; i++) {
         char key[64];
         const char *v;
@@ -424,6 +438,7 @@ static int rzx_read_decks(HANDLE p, uintptr_t base) {
             }
         }
         double pos = (double)samples / 44100.0;
+        rzx_played_step(i, d->path, pos - d->pos, d->loaded);
         d->pos = pos;
         d->bpm = bpm;
         snprintf(d->title, sizeof(d->title), "%s", title);

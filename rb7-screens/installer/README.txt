@@ -24,6 +24,12 @@ Other version:
     load a track and read rzx.log.
 
 
+Upgrading: close rekordbox, run install.bat again and choose I (v2.2 adds
+the stem lines to the MIDI mapping).
+
+Stems (when enabled in rekordbox): either SHIFT + TRIM / HI / MID / LOW =
+BASS / VOCAL / INST / DRUMS, or the STEMS button on a side screen.
+
 Remove: install.bat, choose U.
 
 No controller? Try the screens in a window:

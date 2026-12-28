@@ -28,6 +28,55 @@ static DWORD_PTR g_rb_midi_inst;
 
 static volatile DWORD g_stamp, g_stamp_tick;   /* last real message: its time stamp, and ours */
 
+/* Either SHIFT + a channel's TRIM / HI / MID / LOW work the stems of that deck: the
+ * knob is kept from rekordbox's mixer and sent on as the stem control the
+ * installer maps (PART ISOLATOR B? 4D..4F, ACTIVE PART BASS B? 4A). After SHIFT
+ * is let go the mixer ignores the knob until it is back where it was, so
+ * nothing jumps. Returns 1 to keep the message from rekordbox. */
+static int rzx_stem_filter(RzxMidiCb cb, HMIDIIN h, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR p2) {
+    static int msb[4][4], grabbed[4][4], last[4][4];
+    static int eq[4][4] = {{64, 64, 64, 64}, {64, 64, 64, 64}, {64, 64, 64, 64}, {64, 64, 64, 64}};
+    unsigned status = p1 & 0xFF, d1 = (p1 >> 8) & 0x7F, d2 = (p1 >> 16) & 0x7F;
+    unsigned deck = status & 3, num = d1 & ~0x20u;
+    int fine = (d1 & 0x20) != 0;
+    if ((status & 0xFC) == 0x90 && d1 == 0x3F) {                 /* SHIFT */
+        InterlockedExchange(&g_shift[deck], d2 ? (LONG)(GetTickCount() | 1) : 0);
+        return 0;
+    }
+    if ((status & 0xFC) != 0xB0) return 0;
+    int k = num == 0x04 ? 0 : num == 0x07 ? 1 : num == 0x0B ? 2 : num == 0x0F ? 3 : -1;
+    if (k < 0) return 0;
+    if (!fine) msb[deck][k] = (int)d2;
+    if (g_stems_on && (k || !g_stems3) && (g_shift[0] | g_shift[1] | g_shift[2] | g_shift[3])) {   /* either SHIFT, any channel */
+        grabbed[deck][k] = 1;
+        InterlockedExchange(&g_stem_moved[deck], (LONG)(GetTickCount() | 1));
+        InterlockedExchange(&g_stem_ramp[deck][k], 0);
+        /* a stem goes from 0 to 100%: full at the knob's middle, no boost beyond it */
+        int level = msb[deck][k] << 7 | (fine ? (int)d2 : 0);
+        if (level > 8192) level = 8192;
+        InterlockedExchange(&g_stem_level[deck][k], level);
+        if (!fine) last[deck][k] = (int)d2;
+        if (k) {
+            cb(h, MIM_DATA, inst, status | (0x4Cu + k) << 8 | (unsigned)(level >> 7) << 16, p2);
+            cb(h, MIM_DATA, inst, status | (0x6Cu + k) << 8 | (unsigned)(level & 127) << 16, p2);
+        } else if (!fine && (g_bass_off[deck] ? d2 > 72 : d2 < 56)) {   /* a switch, with some slack */
+            InterlockedExchange(&g_bass_off[deck], !g_bass_off[deck]);
+            cb(h, MIM_DATA, inst, status | 0x4A << 8 | 0x7Fu << 16, p2);
+            cb(h, MIM_DATA, inst, status | 0x4A << 8, p2);
+        }
+        return 1;
+    }
+    if (grabbed[deck][k]) {
+        if (fine) return 1;
+        int was = last[deck][k] - eq[deck][k], now = (int)d2 - eq[deck][k];
+        last[deck][k] = (int)d2;
+        if (abs(now) > 2 && was * now > 0) return 1;
+        grabbed[deck][k] = 0;
+    }
+    if (!fine) eq[deck][k] = (int)d2;
+    return 0;
+}
+
 static void CALLBACK rzx_in_tap(HMIDIIN h, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR p2) {
     if (msg == MIM_DATA) {
         g_stamp = (DWORD)p2;
@@ -39,7 +88,7 @@ static void CALLBACK rzx_in_tap(HMIDIIN h, UINT msg, DWORD_PTR inst, DWORD_PTR p
         if (hdr->dwBytesRecorded > 0) rzx_midi_q_push((const uint8_t *)hdr->lpData, (int)hdr->dwBytesRecorded);
     }
     RzxMidiCb cb = g_rb_midi_cb;
-    if (cb) cb(h, msg, inst, p1, p2);
+    if (cb && !(msg == MIM_DATA && rzx_stem_filter(cb, h, inst, p1, p2))) cb(h, msg, inst, p1, p2);
 }
 
 static void CALLBACK rzx_out_tap(HMIDIOUT h, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR p2) {
@@ -123,6 +172,8 @@ static MMRESULT WINAPI rzx_hook_out_short(HMIDIOUT h, DWORD msg) {
     unsigned note = (msg >> 8) & 0x7F;
     if (h == g_midi_out && (msg & 0xFE) == 0x94 && note >= 0x47 && note <= 0x49)
         InterlockedExchange(&g_beatfx[msg & 1][note - 0x47], (msg >> 16 & 0x7F) ? 1 : 2);
+    if (h == g_midi_out && (msg & 0xFC) == 0xB0 && note == 0x4A)     /* BASS part lit = playing */
+        InterlockedExchange(&g_bass_off[msg & 3], (msg >> 16 & 0x7F) ? 0 : 1);
     for (int k = 0; h == g_midi_out && (msg & 0xFF) == 0x96 && k < 6; k++)
         if (note == RZX_CFX_NOTE[k]) {
             InterlockedExchange(&g_cfx[k], (msg >> 16 & 0x7F) ? 1 : 0);
@@ -144,6 +195,35 @@ static void rzx_hook_midi(void) {
 static void rzx_to_rekordbox(unsigned status, unsigned data1, unsigned data2) {
     RzxMidiCb cb = g_rb_midi_cb;
     if (cb) cb(g_rb_midi_in, MIM_DATA, g_rb_midi_inst, status | data1 << 8 | data2 << 16, g_stamp + (GetTickCount() - g_stamp_tick));
+}
+
+/* a stem level set from the screen */
+static void rzx_stem_set(int deck, int k, int v) {
+    v = v < 0 ? 0 : v > 8192 ? 8192 : v;
+    InterlockedExchange(&g_stem_level[deck][k], v);
+    rzx_to_rekordbox(0xB0 + deck, 0x4C + k, v >> 7);
+    rzx_to_rekordbox(0xB0 + deck, 0x6C + k, v & 127);
+}
+
+/* RESET and FADE: move a level back to the middle, at once or over g_stem_ramp_ms */
+static void rzx_stem_ramps(void) {
+    static int from[4][4];
+    static DWORD seen[4][4], sent[4][4];
+    if (!g_rb_midi_cb) return;
+    for (int deck = 0; deck < 4; deck++)
+        for (int k = 1; k < 4; k++) {
+            DWORD began = (DWORD)g_stem_ramp[deck][k], now = GetTickCount();
+            if (!began) continue;
+            if (began != seen[deck][k]) { seen[deck][k] = began; from[deck][k] = g_stem_level[deck][k]; sent[deck][k] = 0; }
+            DWORD ms = (DWORD)g_stem_ramp_ms[deck][k], gone = now - began;
+            if (now - sent[deck][k] < 30 && gone < ms) continue;
+            sent[deck][k] = now;
+            if (gone >= ms) {
+                rzx_stem_set(deck, k, ms ? 8192 : 0);      /* 0 ms = cut */
+                InterlockedCompareExchange(&g_stem_ramp[deck][k], 0, (LONG)began);
+            } else
+                rzx_stem_set(deck, k, from[deck][k] + (int)((8192 - from[deck][k]) * (double)gone / ms));
+        }
 }
 
 /* The depth knob does nothing on a unit that is off. While a finger is on
@@ -239,6 +319,7 @@ static void rzx_search_step(void) {
     rzx_pick_release_step();
     rzx_cfx_lamps();
     rzx_view_lamps();
+    rzx_stem_ramps();
     LONG mode = InterlockedExchange(&g_cfx_mode, 0);
     if (mode) {                  /* the same button again closes its screen */
         InterlockedExchange(&g_cfxmenu, g_cfxmenu == mode ? 0 : mode);
@@ -297,6 +378,30 @@ static void rzx_search_step(void) {
         }
         rzx_cfx_touch(side, g_rb_midi_cb && (xy || (keep && was[side])));
         if (!xy) g_xy_on[side] = 0;
+        /* stem bars follow the finger, from the bar it landed on */
+        static int bar[2];                              /* HI, MID, LOW = 1..3; -1 elsewhere */
+        if (!down) bar[side] = 0;
+        else if (ui_stems_deck(side) >= 0 && y < 272) {
+            int sd = ui_stems_deck(side);
+            if (!bar[side]) {
+                int k = y >= 44 ? (y - 44) / 56 : 0;
+                bar[side] = k >= 1 && k <= 3 && x >= 196 && x < 574 ? k : -1;
+            }
+            if (bar[side] > 0 && g_rb_midi_cb) {
+                static DWORD at[2];
+                int v = (x - 210) * 8192 / 350;
+                if (x > 552) v = 8192;                     /* the ends catch */
+                if (x < 218) v = 0;
+                v = v < 0 ? 0 : v > 8192 ? 8192 : v;
+                if (v != g_stem_level[sd][bar[side]] && GetTickCount() - at[side] >= 30) {
+                    at[side] = GetTickCount();
+                    InterlockedExchange(&g_stem_ramp[sd][bar[side]], 0);
+                    rzx_stem_set(sd, bar[side], v);
+                }
+            }
+            continue;
+        }
+
         if (g_sview[side] >= 3) {                       /* X/Y screen: two controls follow the finger */
             static DWORD xy_at[2];
             if (down && GetTickCount() - xy_at[side] >= 30) {

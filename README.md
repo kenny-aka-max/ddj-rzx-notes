@@ -20,8 +20,17 @@ XDJ-RX.
 ![Left, middle and right screens drawn from a running rekordbox 7, shown in the included emulator](docs/images/rb7-screens-emulator.png)
 
 rekordbox 7 does not drive this controller's screens. [`rb7-screens/`](rb7-screens/)
-does: waveforms for two or four decks, track browser, hot and memory cues, Pad
-FX and sampler names, BEAT FX and RELEASE FX, track details and touch.
+does: waveforms for two or four decks, track and folder browser, stem controls,
+hot and memory cues, Pad FX and sampler names, BEAT FX and RELEASE FX, track
+details and touch.
+
+<p>
+<img src="docs/images/rb7-waveforms.jpg" alt="Waveforms on the middle screen" width="32%">
+<img src="docs/images/rb7-browse.jpg" alt="Track list with artist, BPM and key" width="32%">
+<img src="docs/images/rb7-stems-4.jpg" alt="Stem controls on a side screen" width="32%">
+</p>
+
+More in [the screenshots](rb7-screens/README.md#screenshots).
 
 - **Download and install:** see [Releases](../../releases) and the
   [install guide](rb7-screens/README.md#install). Built-in maps for rekordbox
@@ -31,8 +40,7 @@ FX and sampler names, BEAT FX and RELEASE FX, track details and touch.
   [data map](rb7-screens/docs/DATA-MAP.md).
 - **No controller:** the included emulator shows the screens on your PC.
 
-The current layout's touch areas and screen buttons have not yet been tried on
-hardware. It records the memory offsets and class names of rekordbox needed for
+It records the memory offsets and class names of rekordbox needed for
 interoperability, and includes no rekordbox or firmware files or code.
 Its code is [MIT-licensed](rb7-screens/LICENSE).
 
