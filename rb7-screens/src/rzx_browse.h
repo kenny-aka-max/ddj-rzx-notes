@@ -19,6 +19,7 @@ static struct {
     int rows, sel, first, n;
     struct { char title[128], artist[96], key[16]; int bpm, played; } row[RZX_BROWSE_ROWS];
     RzxDetails picked;
+    char path[512];                     /* what led to this list */
 } g_browse;
 static uintptr_t g_browse_list;         /* the one on screen */
 static uintptr_t g_browse_lists[64];    /* every page has its own; found by the scan thread */
@@ -37,6 +38,7 @@ static uintptr_t g_browse_base;
 static struct {
     int rows, sel, first, n;
     struct { char name[128]; int depth, open; } row[RZX_BROWSE_ROWS];
+    char path[512];                     /* what the rows shown are inside */
 } g_tree;
 static uintptr_t g_tree_views[RZX_TREES];   /* found by the scan thread */
 static int g_tree_mode;                     /* the folders moved last, not the track list */
@@ -124,6 +126,40 @@ static int rzx_columns(HANDLE p, uintptr_t base, RzxColumn *col) {
 static void rzx_column_name(HANDLE p, uintptr_t model, int row, char *out, int size) {
     uintptr_t names = rzx_q(p, model - 288 + 0x168);
     rzx_str(p, rzx_q(p, names + 8 * (uintptr_t)(row - 1)), out, size);
+}
+
+#define RZX_CRUMB " \xe2\x80\xba "
+
+static void rzx_crumb(char *path, size_t size, const char *name) {
+    size_t n = strlen(path);
+    if (name[0] && n + 1 < size) snprintf(path + n, size - n, "%s%s", n ? RZX_CRUMB : "", name);
+}
+
+/* "Collection > Genre > House": the highlighted entry of the first `c` columns */
+static void rzx_column_path(HANDLE p, const RzxColumn *col, int c, char *out, size_t size) {
+    char name[128];
+    out[0] = 0;
+    rzx_crumb(out, size, "Collection");
+    for (int i = 0; i < c; i++) {
+        name[0] = 0;
+        if (col[i].sel) rzx_column_name(p, col[i].model, col[i].sel, name, sizeof(name));
+        else strcpy(name, "All");
+        rzx_crumb(out, size, name);
+    }
+}
+
+/* The folders around item `sel` of a walked tree, and itself if `self`. */
+static void rzx_tree_path(HANDLE p, const uintptr_t *at, const uint8_t *deep, int sel, int self,
+                          char *out, size_t size) {
+    int up[16], n = 0;
+    for (int i = sel, d = self ? 256 : deep[sel]; i >= 0 && n < 16; i--)
+        if (deep[i] < d) { up[n++] = i; d = deep[i]; }
+    out[0] = 0;
+    while (n--) {
+        char name[128] = "";
+        rzx_str(p, rzx_q(p, at[up[n]] + ITEM(0xE8)), name, sizeof(name));
+        rzx_crumb(out, size, name);
+    }
 }
 
 static void rzx_show_column(HANDLE p, const RzxColumn *col, int c) {
@@ -221,9 +257,14 @@ static void rzx_read_tree(HANDLE p, uintptr_t base) {
         if (!cols) shown = -1;
         else {
             if (focus >= cols) focus = cols - 1;
-            if (g_tree_mode) rzx_show_column(p, col, focus);
+            if (g_tree_mode) {
+                rzx_show_column(p, col, focus);
+                rzx_column_path(p, col, focus, g_tree.path, sizeof(g_tree.path));
+            }
         }
     }
+    int listed = cols > 0;          /* the list's path is known */
+    if (listed) rzx_column_path(p, col, cols, g_browse.path, sizeof(g_browse.path));
     for (int v = 0; v < RZX_TREES; v++) {
         uintptr_t view = g_tree_views[v], root = rzx_tree_root(p, base, view);
         int width = 0, n = 0, sel = -1;
@@ -240,6 +281,10 @@ static void rzx_read_tree(HANDLE p, uintptr_t base) {
             g_browse_at = now | 1;
         }
         if (shown < 0 && g_tree_mode) shown = v;
+        if (!cols && (shown == v || !listed)) {
+            listed = 1;
+            rzx_tree_path(p, at, deep, sel, 1, g_browse.path, sizeof(g_browse.path));
+        }
         if (shown != v || !g_tree_mode) continue;
         int first = sel - RZX_BROWSE_ROWS / 2;
         if (first > n - RZX_BROWSE_ROWS) first = n - RZX_BROWSE_ROWS;
@@ -253,11 +298,13 @@ static void rzx_read_tree(HANDLE p, uintptr_t base) {
             g_tree.row[k].depth = deep[first + k];
             g_tree.row[k].open = kids > 0;
         }
+        rzx_tree_path(p, at, deep, sel, 0, g_tree.path, sizeof(g_tree.path));
         g_tree.rows = n;
         g_tree.sel = sel;
         g_tree.first = first;
         g_tree.n = k;
     }
+    if (!listed) g_browse.path[0] = 0;
 }
 
 static int rzx_list_rows(HANDLE p, uintptr_t base, uintptr_t list) {

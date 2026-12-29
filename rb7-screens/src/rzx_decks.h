@@ -531,6 +531,11 @@ static void rzx_wave_span(const RzxDeck *d, double first, double per_px, int x0,
 #include "rzx_ui.h"
 
 /* port: 45123 = middle overview, 45124 = left deck, 45125 = right deck. */
+/* JPEG quality of the screens: quality= in rzx.ini. Lower values show halos
+ * around text and coloured edges. */
+static __thread int g_quality = 93;
+static __thread int rzx_new_picture;    /* the last frame differs from the one before */
+
 static unsigned rzx_render_screen(int port, uint8_t *out, unsigned cap) {
     rzx_gfx_init();
     uint8_t *rgb = g_rgb;
@@ -552,7 +557,14 @@ static unsigned rzx_render_screen(int port, uint8_t *out, unsigned cap) {
     for (int i = 0; i < RZX_FRAME_W * RZX_FRAME_H / 2; i++) hash = (hash ^ q[i]) * 1099511628211ULL;
     if (hash != last_hash || !last_len) {
         if (!last_jpeg) last_jpeg = malloc(262144);
-        last_len = last_jpeg ? rzx_jpeg(g_px, RZX_FRAME_W, RZX_FRAME_H, 85, last_jpeg, 262144) : 0;
+        last_len = last_jpeg ? rzx_jpeg(g_px, RZX_FRAME_W, RZX_FRAME_H, g_quality, last_jpeg, 262144) : 0;
+        if (last_jpeg && !last_len) {   /* too busy a picture to fit */
+            int full = g_jpeg_full;
+            g_jpeg_full = 0;
+            last_len = rzx_jpeg(g_px, RZX_FRAME_W, RZX_FRAME_H, 80, last_jpeg, 262144);
+            g_jpeg_full = full;
+        }
+        rzx_new_picture = 1;
         last_hash = hash;
     }
     if (!last_len || last_len > cap) return 0;

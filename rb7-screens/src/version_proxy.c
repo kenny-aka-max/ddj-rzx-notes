@@ -133,27 +133,80 @@ static int rzx_fps(void) {
     return fps >= 5 && fps <= 60 ? fps : 60;
 }
 
+/* One per screen: sends a picture while the next one is being drawn. `idle` is
+ * set when the last one has gone; only then may the other fields be touched. */
+typedef struct {
+    SOCKET sock;
+    const uint8_t *data;
+    unsigned len;
+    HANDLE go, idle;
+    int failed;
+    LONGLONG ticks;             /* spent sending since last asked */
+} RzxSender;
+
+static DWORD WINAPI rzx_send_thread(LPVOID arg) {
+    RzxSender *m = (RzxSender *)arg;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    while (WaitForSingleObject(m->go, INFINITE) == WAIT_OBJECT_0) {
+        LARGE_INTEGER s0, s1;
+        QueryPerformanceCounter(&s0);
+        if (!rzx_send_draw_video(m->sock, m->data, m->len)) m->failed = 1;
+        QueryPerformanceCounter(&s1);
+        m->ticks += s1.QuadPart - s0.QuadPart;
+        SetEvent(m->idle);
+    }
+    return 0;
+}
+
 static DWORD WINAPI rzx_screen_thread(LPVOID arg) {
     RzxPortConn *c = (RzxPortConn *)arg;
-    uint8_t *jpeg = malloc(262144);
+    uint8_t *buffers = malloc(2 * 262144), *jpeg = buffers;
+    int filling = 0;
+    RzxSender *m = calloc(1, sizeof(*m));
+    if (!buffers || !m) return 0;
+    m->go = CreateEventA(NULL, FALSE, FALSE, NULL);
+    m->idle = CreateEventA(NULL, FALSE, TRUE, NULL);
+    HANDLE sender = m->go && m->idle ? CreateThread(NULL, 0, rzx_send_thread, m, 0, NULL) : NULL;
+    if (!sender) return 0;
+    CloseHandle(sender);
     LARGE_INTEGER freq, now;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&now);
     int fps = rzx_fps();
+    /* The middle screen is the busiest picture: with sharp colour it gets so big
+     * that sending it takes more than a frame, and the waveforms stutter. */
+    int middle = c->port == 45123;
+    int quality = rzx_setting("quality", middle ? 90 : 93);
+    if (quality >= 50 && quality <= 100) g_quality = quality;
+    g_jpeg_full = !middle && rzx_setting("sharp_colour", 1) != 0;
+    int resend = rzx_setting("resend_ms", 250);  /* an unchanged picture, this often */
+    DWORD sent_at = 0;
+    int was_connected = 0, skipped = 0;
     LONGLONG next = now.QuadPart, step = freq.QuadPart / fps, worst = 0, report = now.QuadPart;
+    LONGLONG drawing = 0;
+    int frames = 0;
     /* rekordbox's own threads come first: a late screen frame does no harm */
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     while (jpeg) {
         if (c->connected) {
             LARGE_INTEGER t0, t1;
             QueryPerformanceCounter(&t0);
+            rzx_new_picture = 0;
             unsigned len = rzx_render_screen(c->port, jpeg, 262144);
             QueryPerformanceCounter(&t1);
+            drawing += t1.QuadPart - t0.QuadPart;
+            frames++;
             if (t1.QuadPart - t0.QuadPart > worst) worst = t1.QuadPart - t0.QuadPart;
             if (t1.QuadPart - report > 30 * freq.QuadPart) {
                 rzx_log("screen %d: slowest frame %lld ms (limit %d fps)", c->port, worst * 1000 / freq.QuadPart, fps);
+                rzx_log("timing: screen %d draw avg %.2f ms, send avg %.2f ms, %.0f frames a second, %d unchanged not sent, last %u bytes", c->port,
+                        drawing * 1000.0 / freq.QuadPart / frames, m->ticks * 1000.0 / freq.QuadPart / frames,
+                        frames * (double)freq.QuadPart / (t1.QuadPart - report), skipped, len);
+                skipped = 0;
                 report = t1.QuadPart;
-                worst = 0;
+                worst = drawing = 0;
+                m->ticks = 0;           /* a send may be under way; this is only a figure */
+                frames = 0;
             }
             rzx_emu_read(c->sock, c->port);
             u_long waiting = 0;
@@ -166,12 +219,28 @@ static DWORD WINAPI rzx_screen_thread(LPVOID arg) {
                 if (n > 0) rzx_log("from screen port %d (%lu bytes waiting): %s", c->port, waiting, hex);
                 InterlockedIncrement(&heard);
             }
-            if (len && !rzx_send_draw_video(c->sock, jpeg, len)) {
-                rzx_log("send failed on port %d, dropping connection", c->port);
-                closesocket(c->sock);
-                c->connected = 0;
-            }
+            int needed = rzx_new_picture || !was_connected || GetTickCount() - sent_at >= (DWORD)resend;
+            if (len && needed) {
+                WaitForSingleObject(m->idle, INFINITE);
+                if (m->failed) {
+                    rzx_log("send failed on port %d, dropping connection", c->port);
+                    closesocket(c->sock);
+                    c->connected = 0;
+                    m->failed = 0;
+                    SetEvent(m->idle);
+                } else {
+                    m->sock = c->sock;
+                    m->data = jpeg;
+                    m->len = len;
+                    SetEvent(m->go);
+                    filling ^= 1;       /* draw into the other one meanwhile */
+                    jpeg = buffers + filling * 262144;
+                    sent_at = GetTickCount();
+                    was_connected = 1;
+                }
+            } else skipped++;
         }
+        if (!c->connected) was_connected = 0;
         next += step;
         QueryPerformanceCounter(&now);
         if (next > now.QuadPart) Sleep((DWORD)((next - now.QuadPart) * 1000 / freq.QuadPart));
@@ -246,6 +315,8 @@ static DWORD WINAPI rzx_tcp_thread(LPVOID unused) {
                     : "NOT all six ports connected; streaming what we have");
 
     timeBeginPeriod(1);   /* so Sleep() can pace frames */
+    g_jpeg_avx2 = rzx_setting("avx2", 1) && j_has_avx2();
+    rzx_log("compression: %s", g_jpeg_avx2 ? "AVX2" : "SSE2");  /* before the screen threads log */
     for (int i = 0; i < RZX_NUM_PORTS; i++) {
         g_conns[i].port = RZX_PORTS[i];
         if (rzx_is_full_frame_port(g_conns[i].port))
@@ -280,9 +351,26 @@ static DWORD WINAPI rzx_tcp_thread(LPVOID unused) {
         static DWORD beat;              /* a long gap here means the whole process froze */
         if (beat && GetTickCount() - beat > 700) rzx_log("stall: deck loop was held for %lu ms", GetTickCount() - beat);
         beat = GetTickCount();
+        LARGE_INTEGER r0, r1, hz;
         AcquireSRWLockExclusive(&g_deck_lock);
+        QueryPerformanceCounter(&r0);
         int got = rzx_read_decks(GetCurrentProcess(), (uintptr_t)GetModuleHandleA(NULL));
+        QueryPerformanceCounter(&r1);
         ReleaseSRWLockExclusive(&g_deck_lock);
+        QueryPerformanceFrequency(&hz);
+        static LONGLONG spent, longest;
+        static int reads;
+        static DWORD timed;
+        spent += r1.QuadPart - r0.QuadPart;
+        if (r1.QuadPart - r0.QuadPart > longest) longest = r1.QuadPart - r0.QuadPart;
+        reads++;
+        if (GetTickCount() - timed > 10000) {
+            if (timed) rzx_log("timing: data read avg %.2f ms, longest %.2f ms, %d a second", spent * 1000.0 / hz.QuadPart / reads,
+                               longest * 1000.0 / hz.QuadPart, reads * 1000 / (int)(GetTickCount() - timed));
+            timed = GetTickCount();
+            spent = longest = 0;
+            reads = 0;
+        }
         rzx_search_step();
         if (got != reading) {
             reading = !reading;

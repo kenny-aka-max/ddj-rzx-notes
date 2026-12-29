@@ -26,7 +26,8 @@ Drawn by this code with made-up tracks.
 
 ## What you get
 - Middle screen: scrolling waveforms for 2 or 4 decks, horizontal or vertical,
-  with SYNC/MASTER; track browser with artist, BPM, key, genre, album, rating, comment.
+  with SYNC/MASTER; track browser with artist, BPM, key, genre, album, rating, comment, and the
+  folder path at the top.
 - Browsing: the track list you are looking at, folders and playlists, and the
   Collection columns (Date Added, Genre, Artist, Album and their sublevels).
 - Stems (when stem separation is on in rekordbox): a stem screen on each side,
@@ -87,7 +88,8 @@ Close the emulator before using the real controller.
 | | |
 |---|---|
 | 7.3.0 | data checked against rekordbox's window; confirmed working on real hardware (see below) |
-| New in v2.2 | stems, the stem screens, the new track list and following the knob through the Collection list were tried on real hardware during development. The final submenu, playlist-list and folder changes were compared with rekordbox 7.3.0 on a virtual screen only. 3-stem mode has not been tried in rekordbox |
+| New in v2.2.1 | the folder path, the picture changes and the speed-ups were tried on real hardware during development (rekordbox 7.3.0, a processor with AVX2). Not tried on 7.2.20, on a processor without AVX2, or with `avx2=0` on a controller |
+| v2.2 features | stems (4 and 3), the stem screens, the track list and browsing were tried on real hardware (7.3.0) |
 | 7.2.20 | data checked from the running program, newest additions included; screens work on real hardware with an earlier build. v2.2 browsing: only the track list, Collection list and folders were checked, without the controller |
 | Confirmed working on real hardware (7.3.0 and 7.2.20) | needle search; Beat FX picking on all three slots; Release FX picking; Combo FX HOLD, knob return and setup menu; Sound Color FX SINGLE and MULTI buttons, their lamps and setting screens; the COLOR screen button; the controller's physical TIME MODE button, which changes both time mode and auto cue (hold); both sides' own FX units; pads lighting up when pressed; screens at 60fps |
 | Tested OS | Windows 11 (by the author); reported working on Windows 10 by a user |
@@ -109,6 +111,10 @@ Close the emulator before using the real controller.
 
       log=0              1 = write rzx.log (includes track titles and paths)
       fps=60             5..60 screen frames a second
+      quality=           50..100 picture quality; unset: 90 middle, 93 sides
+      sharp_colour=1     0 = smaller, softer side screen pictures
+      resend_ms=250      how often an unchanged picture is sent again
+      avx2=1             0 = do not use the processor's AVX2 instructions
       needle_search=1    0 = off
       handshake=1        0 = leave the controller's MIDI output to rekordbox
       (name=hex lines)   addresses for a version that is not built in

@@ -231,6 +231,30 @@ static void ui_ac(int vert, int x, int y, int a, int c, int la, int lc, uint32_t
     else rzx_rect(x + a, y + c, la, lc, rgb);
 }
 
+/* The play position as rekordbox gives it moves in uneven steps, which shows as
+ * a twitching waveform. This follows it at a steady speed, and jumps with it
+ * after a seek or a scratch. */
+static double ui_glide(const RzxDeck *d) {
+    static __thread struct { double pos, rate; LONGLONG at; } g[4];
+    int i = (int)(d - g_decks) & 3;
+    LARGE_INTEGER now, freq;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    double dt = g[i].at ? (double)(now.QuadPart - g[i].at) / freq.QuadPart : 1;
+    g[i].at = now.QuadPart;
+    g[i].pos += g[i].rate * dt;
+    double off = d->pos - g[i].pos;
+    if (dt > 0.2 || off > 0.08 || off < -0.08) {
+        g[i].pos = d->pos;
+        if (dt > 0.2) g[i].rate = 0;
+    } else {
+        g[i].pos += off * 0.12;
+        if (dt > 0.001) g[i].rate += off * 0.006 / dt;
+        if (g[i].rate > 3 || g[i].rate < -3) g[i].rate = 0;
+    }
+    return g[i].pos;
+}
+
 /* Scrolling waveform (play position in the middle) with beat grid, loop, CUE
  * point and hot cues, horizontal or vertical. */
 static void ui_scroll(const RzxDeck *d, int x, int y, int w, int h, int vert) {
@@ -238,7 +262,9 @@ static void ui_scroll(const RzxDeck *d, int x, int y, int w, int h, int vert) {
     int along = vert ? h : w, across = vert ? w : h, mid = across / 2, half = mid - 10;
     double per = RZX_ZOOM[g_zoom];
     if (d->loaded) {
-        double first = d->pos * 150.0 - along / 2 * per;
+        /* whole pixels only, so each column always covers the same samples and
+         * the peaks do not shimmer as they move */
+        double first = floor(ui_glide(d) * 150.0 / per - along / 2) * per;
         for (int a = 0; d->wave && a < along; a++) {
             int from = (int)(first + a * per), to = (int)(first + (a + 1) * per);
             if (to <= from) to = from + 1;
@@ -868,10 +894,23 @@ static void ui_middle(void) {
 }
 
 /* ---- middle screen: BROWSE ---- */
+/* The path at the top; when too long, the levels nearest to here are kept. */
+static void ui_path(const char *path, const char *otherwise) {
+    char s[520];
+    const char *from = path;
+    while (strlen(from) > 72) {
+        const char *next = strstr(from, RZX_CRUMB);
+        if (!next) break;
+        from = next + strlen(RZX_CRUMB);
+    }
+    snprintf(s, sizeof(s), "%s%s", from != path ? "..." RZX_CRUMB : "", from);
+    ui_text(12, 22, 16, W_SEMI, UI_WHITE, AT_LEFT, 660, path[0] ? s : otherwise);
+}
+
 static void ui_folders(void) {
     char s[32];
     rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x000000);
-    ui_text(12, 22, 16, W_SEMI, UI_WHITE, AT_LEFT, 200, "FOLDERS");
+    ui_path(g_tree.path, "FOLDERS");
     snprintf(s, sizeof(s), "%d / %d", g_tree.sel + 1, g_tree.rows);
     ui_text(788, 22, 14, W_SEMI, ST_GREY, AT_RIGHT, 160, s);
     rzx_rect(8, 49, 784, 1, ST_EDGE);
@@ -891,7 +930,7 @@ static void ui_browse(void) {
     int picked = -1;
     if (g_tree_mode) { ui_folders(); return; }
     rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x000000);
-    ui_text(12, 22, 16, W_SEMI, UI_WHITE, AT_LEFT, 200, "BROWSE");
+    ui_path(g_browse.path, "BROWSE");
     snprintf(s, sizeof(s), "%d / %d", g_browse.sel + 1, g_browse.rows);
     ui_text(788, 22, 14, W_SEMI, ST_GREY, AT_RIGHT, 160, s);
     ui_text(56, 44, 11, W_SEMI, ST_GREY, AT_LEFT, 80, "TITLE");

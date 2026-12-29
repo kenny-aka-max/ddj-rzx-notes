@@ -71,3 +71,11 @@ Update 10 (v2.2): stems and browsing.
 - Fixed: a playlist or filtered list could show songs that were not in it.
 
 Run `install.bat` again and choose I: it adds the stem lines to the MIDI mapping.
+
+Update 11 (v2.2.1): the browse screen shows the folder path at the top. Fewer
+compression artifacts (higher quality; full colour on the side screens) and
+steadier waveform scrolling. Faster: pictures are compressed with tables made
+for each one, sent while the next is drawn, not re-sent at full rate when
+unchanged, and compressed with AVX2 where the processor has it. New optional
+`rzx.ini` settings: `quality`, `sharp_colour`, `resend_ms`, `avx2`. The middle
+screen can still drop below 60fps when its picture is busy.
