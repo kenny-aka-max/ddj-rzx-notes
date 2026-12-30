@@ -108,7 +108,7 @@ Close the emulator before using the real controller.
 ## Status
 | | |
 |---|---|
-| New in v2.3 | used on a real controller with rekordbox 7.3.0 during development; the menu highlight and the small waveform position were changed last and not tried on it. Not tried on 7.2.20 |
+| New in v2.3 | tested and working on real hardware (rekordbox 7.3.0). Not tried on 7.2.20 |
 | 7.3.0 | data checked against rekordbox's window; confirmed working on real hardware (see below) |
 | New in v2.2.1 | the folder path, the picture changes and the speed-ups were tried on real hardware during development (rekordbox 7.3.0, a processor with AVX2). Not tried on 7.2.20, on a processor without AVX2, or with `avx2=0` on a controller |
 | v2.2 features | stems (4 and 3), the stem screens, the track list and browsing were tried on real hardware (7.3.0) |

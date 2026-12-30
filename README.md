@@ -15,35 +15,54 @@ research projects for Pioneer DJ / AlphaTheta gear, such as
 [xdj-rx-tools](https://github.com/thomas-alrek/xdj-rx-tools) for the
 XDJ-RX.
 
-## New: the DDJ-RZX screens under rekordbox 7
+## The DDJ-RZX screens under rekordbox 7
 
-**v2.3:** a CDJ-3000 style theme, on-screen settings and working Sound Color FX.
+rekordbox 7 does not drive this controller's three screens.
+[`rb7-screens/`](rb7-screens/) does, from one small DLL placed beside
+`rekordbox.exe`. Current version: **v2.3**, tested and working on a real
+DDJ-RZX with rekordbox 7.3.0.
 
-<img src="docs/images/rb7-v23-cdj-middle-2deck.jpg" alt="CDJ-3000 theme, middle screen" width="49%">
-<img src="docs/images/rb7-v23-cdj-side-left.jpg" alt="CDJ-3000 theme, side screen" width="49%">
-
-![Left, middle and right screens drawn from a running rekordbox 7, shown in the included emulator](docs/images/rb7-screens-emulator.png)
-
-rekordbox 7 does not drive this controller's screens. [`rb7-screens/`](rb7-screens/)
-does: waveforms for two or four decks, track and folder browser, stem controls,
-hot and memory cues, Pad FX and sampler names, BEAT FX and RELEASE FX, track
-details and touch.
+**[Download the latest release](../../releases/latest)** ·
+[install guide](rb7-screens/README.md#install) ·
+[all screenshots](rb7-screens/README.md#screenshots)
 
 <p>
-<img src="docs/images/rb7-waveforms.jpg" alt="Waveforms on the middle screen" width="32%">
-<img src="docs/images/rb7-browse.jpg" alt="Track list with artist, BPM and key" width="32%">
-<img src="docs/images/rb7-stems-4.jpg" alt="Stem controls on a side screen" width="32%">
+<img src="docs/images/rb7-v23-cdj-middle-2deck.jpg" alt="CDJ-3000 theme, middle screen" width="49%">
+<img src="docs/images/rb7-v23-cdj-side-left.jpg" alt="CDJ-3000 theme, side screen" width="49%">
+<img src="docs/images/rb7-v23-rzx-middle.jpg" alt="RZX theme, middle screen" width="49%">
+<img src="docs/images/rb7-v23-browse.jpg" alt="Track list with artwork and star ratings" width="49%">
+<img src="docs/images/rb7-v23-rzx-side-pads.jpg" alt="RZX theme, pads" width="49%">
+<img src="docs/images/rb7-v23-settings.jpg" alt="On-screen settings" width="49%">
 </p>
 
-More in [the screenshots](rb7-screens/README.md#screenshots).
+**What it does**
 
-- **Download and install:** see [Releases](../../releases) and the
-  [install guide](rb7-screens/README.md#install). Built-in maps for rekordbox
-  7.3.0 and 7.2.20.
-- **Another rekordbox version:** [mapping guide](rb7-screens/docs/REMAPPING.md)
-  (written so an AI assistant can follow it) and
-  [data map](rb7-screens/docs/DATA-MAP.md).
-- **No controller:** the included emulator shows the screens on your PC.
+- **Two themes:** the RZX look (default) or a CDJ-3000 style one, dark or light.
+- **Waveforms:** 2 or 4 decks, horizontal or vertical, with beat phase, bars
+  count, SYNC and MASTER, artwork and track overviews.
+- **Browser:** tracks with artwork, artist, BPM, key and star ratings; folders,
+  playlists and Collection columns.
+- **Side screens:** hot and memory cues, Pad FX, sampler names, beat jump,
+  BEAT FX, RELEASE FX, time, tempo, loop and needle search.
+- **Stems:** vocal, instrument, bass and drums by knob or touch.
+- **Sound Color FX:** the SINGLE and MULTI buttons and their menus, with the
+  selected effect highlighted; Combo FX and Sampler Repeat touch pads.
+- **Settings on the screen:** tap the gear on the middle screen. They are kept
+  when you update.
+
+**Install:** close rekordbox, unzip the release, run `install.bat`, choose your
+version and `I`. Start rekordbox in Performance mode and turn LINK on. To update,
+remove (`U`) first, then install.
+
+**Other versions:** maps for rekordbox 7.3.0 and 7.2.20 are built in (the v2.3
+additions have not been tried on 7.2.20). For another version see the
+[mapping guide](rb7-screens/docs/REMAPPING.md), written so an AI assistant can
+follow it, and the [data map](rb7-screens/docs/DATA-MAP.md).
+
+**No controller?** The included emulator shows the screens on your PC.
+
+Loading a DLL into rekordbox is not supported by its maker: read
+[the risk note](rb7-screens/README.md#risk) before using it.
 
 It records the memory offsets and class names of rekordbox needed for
 interoperability, and includes no rekordbox or firmware files or code.
@@ -151,7 +170,8 @@ confidence.
 
 ## Status
 
-Work in progress. Sections may be incomplete or get corrected as
+The rekordbox 7 screens are released and working (v2.3). The hardware research
+is a work in progress: Sections may be incomplete or get corrected as
 testing continues. Contributions / corrections from anyone else
 reverse-engineering this or sibling hardware (XDJ-RX, CDJ-3000, etc.)
 are welcome - please open an issue or PR with what you've
