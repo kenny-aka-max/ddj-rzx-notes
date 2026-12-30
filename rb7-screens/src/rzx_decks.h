@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "rzx_render.h"
+#include "rzx_opt.h"
 
 
 typedef struct {
@@ -51,6 +52,7 @@ static RzxDeck g_decks[4];
 #ifndef RZX_HAVE_SIDE_DECK
 static volatile LONG g_flip_remain[4];   /* time display toggled by a tap or button */
 static volatile LONG g_flip_cue[4];      /* auto cue, the same way */
+static volatile LONG g_flip_mt[4];       /* master tempo, the same way */
 static volatile LONG g_browse_at;        /* tick of the last browse movement, 0 = none */
 static volatile LONG g_back_at, g_push_at;   /* BACK and the browse knob's push, last pressed */
 static volatile LONG g_side_deck[2] = { 0, 1 };   /* deck shown on the left / right screen */
@@ -333,7 +335,9 @@ static void rzx_read_settings(void) {
         g_decks[i].remain = remain;
         snprintf(key, sizeof(key), "name=\"Player%d_MasterTempo\" val=\"", i);
         v = strstr(text, key);
-        g_decks[i].master_tempo = v && atoi(v + strlen(key)) != 0;
+        int mt = v && atoi(v + strlen(key)) != 0;
+        if (mt != g_decks[i].master_tempo) InterlockedExchange(&g_flip_mt[i], 0);
+        g_decks[i].master_tempo = mt;
     }
 }
 
@@ -509,7 +513,7 @@ static void rzx_text(int x, int y, int max_w, HFONT font, COLORREF color, const 
 
 /* Draws entries [first, first + per_px * RZX_FRAME_W) around the centre line mid_y. */
 static void rzx_wave_span(const RzxDeck *d, double first, double per_px, int x0, int width, int mid_y, int half) {
-    static const uint32_t color[3] = { 0x0055E2, 0xF2AA3C, 0xF5F5F5 };
+    const uint32_t color[3] = { rzx_band(0), rzx_band(1), rzx_band(2) };
     for (int x = 0; d->wave && x < width; x++) {
         int a = (int)(first + x * per_px), b = (int)(first + (x + 1) * per_px);
         if (b <= a) b = a + 1;
@@ -530,11 +534,32 @@ static void rzx_wave_span(const RzxDeck *d, double first, double per_px, int x0,
 #include "rzx_padfx.h"
 #include "rzx_ui.h"
 
+/* Light appearance: greys, black and white are turned over, colours and artwork stay. */
+static void rzx_light(void) {
+    for (int y = 0; y < RZX_FRAME_H; y++)
+        for (int x = 0; x < RZX_FRAME_W; x++) {
+            uint32_t *p = &g_px[y * RZX_FRAME_W + x], c = *p;
+            int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+            int hi = r > g ? (r > b ? r : b) : (g > b ? g : b), lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            if (hi - lo >= 40) continue;
+            int art = 0;
+            for (int k = 0; k < g_art_n; k++) {
+                const int *a = g_art_rect[k];
+                art |= x >= a[0] && x < a[0] + a[2] && y >= a[1] && y < a[1] + a[3];
+            }
+            if (!art) *p = (uint32_t)(255 - r) << 16 | (uint32_t)(255 - g) << 8 | (uint32_t)(255 - b);
+        }
+}
+
 /* port: 45123 = middle overview, 45124 = left deck, 45125 = right deck. */
 /* JPEG quality of the screens: quality= in rzx.ini. Lower values show halos
  * around text and coloured edges. */
 static __thread int g_quality = 93;
 static __thread int rzx_new_picture;    /* the last frame differs from the one before */
+
+/* The screens only show our pictures once the handshake with the controller is
+ * done, so the boot screen stays a while past that. */
+static volatile LONG g_armed_at;
 
 static unsigned rzx_render_screen(int port, uint8_t *out, unsigned cap) {
     rzx_gfx_init();
@@ -542,17 +567,26 @@ static unsigned rzx_render_screen(int port, uint8_t *out, unsigned cap) {
     if (!rgb) return 0;
     rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x0A0A0E);
     AcquireSRWLockShared(&g_deck_lock);
-    if (port == 45123 && g_cfxmenu) ui_cfx_menu();
+    g_art_n = 0;
+    static volatile LONG boot_at;                    /* the first picture drawn */
+    if (!boot_at) InterlockedCompareExchange(&boot_at, (LONG)(GetTickCount() | 1), 0);
+    static volatile LONG booted;
+    if (!booted && (g_armed_at ? (LONG)(GetTickCount() - (DWORD)g_armed_at) >= RZX_BOOT_MS
+                               : (LONG)(GetTickCount() - (DWORD)boot_at) >= 20000)) booted = 1;
+    if (!booted) ui_boot();
+    else if (port == 45123 && g_cfxmenu) ui_cfx_menu();
     else if (port == 45123 && rzx_browse_showing()) ui_browse();
-    else if (port == 45123) ui_middle();
+    else if (port == 45123 && g_settings_open) ui_settings();
+    else if (port == 45123) { if (RZX_CDJ_THEME) cdj_middle(); else if (rzx_mid_extras()) rzx_middle_more(); else { g_ui_nonames = g_opt[OPT_NAMES_OFF]; ui_middle(); g_ui_nonames = 0; } ui_gear(); }
     else ui_side((int)g_side_deck[port == 45125], port == 45125);
     ReleaseSRWLockShared(&g_deck_lock);
     GdiFlush();
+    if (g_opt[OPT_APPEAR]) rzx_light();
     /* an unchanged picture (a stopped deck) reuses the last compression */
     static __thread uint64_t last_hash;
     static __thread uint8_t *last_jpeg;
     static __thread unsigned last_len;
-    uint64_t hash = 1469598103934665603ULL;
+    uint64_t hash = 1469598103934665603ULL ^ (uint64_t)g_quality;
     const uint64_t *q = (const uint64_t *)g_px;
     for (int i = 0; i < RZX_FRAME_W * RZX_FRAME_H / 2; i++) hash = (hash ^ q[i]) * 1099511628211ULL;
     if (hash != last_hash || !last_len) {

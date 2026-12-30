@@ -18,11 +18,11 @@ enum { W_LIGHT = 300, W_REG = 400, W_SEMI = 600, W_BOLD = 700 };
 enum { AT_LEFT, AT_CENTER, AT_RIGHT };
 
 /* ---- text ---- */
-static __thread struct UiFont { int size, weight, ascent; HFONT font; } g_ui_font[32];
+static __thread struct UiFont { int size, weight, ascent; HFONT font; } g_ui_font[128];
 
 static const struct UiFont *ui_font(int size, int weight) {
     int k = 0;
-    while (k < 31 && g_ui_font[k].font && (g_ui_font[k].size != size || g_ui_font[k].weight != weight)) k++;
+    while (k < 127 && g_ui_font[k].font && (g_ui_font[k].size != size || g_ui_font[k].weight != weight)) k++;
     struct UiFont *f = &g_ui_font[k];
     if (!f->font) {
         f->size = size;
@@ -88,7 +88,11 @@ int __stdcall GdipCreateFromHDC(HDC, void **);
 int __stdcall GdipDrawImageRectI(void *, void *, int, int, int, int);
 int __stdcall GdipDeleteGraphics(void *);
 
+/* where artwork was drawn: light appearance leaves those pixels alone */
+static __thread int g_art_rect[32][4], g_art_n;
+
 static void ui_art(int deck, const char *path, int x, int y, int w, int h) {
+    if (g_art_n < 32) { int *r = g_art_rect[g_art_n++]; r[0] = x; r[1] = y; r[2] = w; r[3] = h; }
     static ULONG_PTR token;
     static __thread char loads[4][520];
     static __thread void *images[4];
@@ -113,6 +117,52 @@ static void ui_art(int deck, const char *path, int x, int y, int w, int h) {
         GdipDeleteGraphics(g);
         GdiFlush();
     }
+}
+
+/* A small artwork square for the track list. The files are loaded once and kept
+ * as bitmaps; rekordbox's own small copy (artwork_s.jpg) is used when there. */
+#define UI_THUMB 30
+static void ui_thumb(const char *path, int x, int y) {
+    static __thread struct { uint64_t key; HDC dc; unsigned used; int ok; } cache[32];
+    static __thread unsigned tick;
+    if (g_art_n < (int)(sizeof(g_art_rect) / sizeof(g_art_rect[0]))) {
+        int *r = g_art_rect[g_art_n++]; r[0] = x; r[1] = y; r[2] = UI_THUMB; r[3] = UI_THUMB;
+    }
+    uint64_t key = 1469598103934665603ull;
+    for (const char *s = path; *s; s++) key = (key ^ (uint8_t)*s) * 1099511628211ull;
+    int at = 0;
+    for (int i = 0; i < 32; i++) {
+        if (cache[i].dc && cache[i].key == key) { at = i; goto draw; }
+        if (cache[i].used < cache[at].used) at = i;
+    }
+    if (!cache[at].dc) {
+        cache[at].dc = CreateCompatibleDC(g_dc);
+        SelectObject(cache[at].dc, CreateCompatibleBitmap(g_dc, UI_THUMB, UI_THUMB));
+    }
+    cache[at].key = key;
+    cache[at].ok = 0;
+    static ULONG_PTR token;
+    RzxGdipInput in = {1, NULL, FALSE, FALSE};
+    if (!token && GdiplusStartup(&token, &in, NULL)) return;
+    char small[540];
+    wchar_t wide[540];
+    void *image = NULL, *g = NULL;
+    const char *dot = strrchr(path, '.');
+    if (dot) snprintf(small, sizeof(small), "%.*s_s%s", (int)(dot - path), path, dot);
+    else small[0] = 0;
+    for (int k = 0; k < 2 && !image; k++) {
+        const char *try = k ? path : small;
+        if (try[0] && MultiByteToWideChar(CP_UTF8, 0, try, -1, wide, 540) && GdipLoadImageFromFile(wide, &image)) image = NULL;
+    }
+    if (image && !GdipCreateFromHDC(cache[at].dc, &g)) {
+        cache[at].ok = !GdipDrawImageRectI(g, image, 0, 0, UI_THUMB, UI_THUMB);
+        GdipDeleteGraphics(g);
+        GdiFlush();
+    }
+    if (image) GdipDisposeImage(image);
+draw:
+    cache[at].used = ++tick;
+    if (cache[at].ok) BitBlt(g_dc, x, y, UI_THUMB, UI_THUMB, cache[at].dc, 0, 0, SRCCOPY);
 }
 
 /* ---- what is worked out from the deck data ---- */
@@ -180,7 +230,8 @@ static float ui_loop_beats(const RzxDeck *d) {
 /* The last half minute of a track: beats left, or -1 while there is no hurry. */
 static int ui_ending(const RzxDeck *d) {
     double length = d->wave_n / 150.0;
-    if (!d->loaded || length < 45 || length - d->pos > 30) return -1;
+    static const int WARN[4] = {30, 15, 60, 0};
+    if (!d->loaded || length < 45 || length - d->pos > WARN[g_opt[OPT_END] & 3]) return -1;
     int n = 0;
     for (int b = 0; b < d->grid_n; b++) n += rzx_be32(d->grid + 8 * (size_t)b + 4) > d->pos * 1000;
     return n;
@@ -223,6 +274,29 @@ static void ui_deck_box(int i, int x, int y, int w, int h) {
     ui_text(x + w / 2, base, size, W_SEMI, UI_WHITE, AT_CENTER, w, s);
 }
 
+/* A deck square: DECK on a strip of the deck's colour, the number below (over
+ * the dimmed artwork when path is given), and a border in the same colour. */
+static void ui_dbox(int i, int x, int y, int w, int h, const char *path) {
+    int strip = h >= 44 ? 14 : 11, art = path && path[0];
+    int size = h - strip - 3, base;
+    char s[4];
+    if (size > 34) size = 34;
+    base = y + strip + (h - strip) / 2 + size * 7 / 20;
+    if (art) {
+        HRGN clip = CreateRectRgn(x, y + strip, x + w, y + h);
+        SelectClipRgn(g_dc, clip);
+        ui_art(i, path, x, y + strip, w, h - strip);
+        SelectClipRgn(g_dc, NULL);
+        DeleteObject(clip);
+        ui_blend(x, y + strip, x + w, y + h, 0x000000, 4);
+    }
+    rzx_rect(x, y, w, strip, UI_DECK[i]);
+    ui_box(x, y, w, h, UI_DECK[i]);
+    ui_text(x + w / 2, y + strip - 2, strip >= 14 ? 10 : 8, W_BOLD, 0x000000, AT_CENTER, w, "DECK");
+    snprintf(s, sizeof(s), "%d", i + 1);
+    ui_text(x + w / 2, base, size, W_REG, UI_WHITE, AT_CENTER, w, s);
+}
+
 /* ---- waveforms ---- */
 
 /* A strip in waveform coordinates: a runs along the track, c across it. */
@@ -255,16 +329,20 @@ static double ui_glide(const RzxDeck *d) {
     return g[i].pos;
 }
 
+static __thread int g_ui_head;    /* x of the play position; 0 = the middle */
+static __thread int g_ui_nonames; /* hot cue names are switched off */
+
 /* Scrolling waveform (play position in the middle) with beat grid, loop, CUE
  * point and hot cues, horizontal or vertical. */
 static void ui_scroll(const RzxDeck *d, int x, int y, int w, int h, int vert) {
-    static const uint32_t band[3] = { 0x0055E2, 0xF2AA3C, 0xF5F5F5 };
+    const uint32_t band[3] = { rzx_band(0), rzx_band(1), rzx_band(2) };
     int along = vert ? h : w, across = vert ? w : h, mid = across / 2, half = mid - 10;
+    int head = g_ui_head ? g_ui_head : along / 2;
     double per = RZX_ZOOM[g_zoom];
     if (d->loaded) {
         /* whole pixels only, so each column always covers the same samples and
          * the peaks do not shimmer as they move */
-        double first = floor(ui_glide(d) * 150.0 / per - along / 2) * per;
+        double first = floor(ui_glide(d) * 150.0 / per - head) * per;
         for (int a = 0; d->wave && a < along; a++) {
             int from = (int)(first + a * per), to = (int)(first + (a + 1) * per);
             if (to <= from) to = from + 1;
@@ -307,7 +385,7 @@ static void ui_scroll(const RzxDeck *d, int x, int y, int w, int h, int vert) {
             int tx = vert ? x + 7 : x + a, ty = vert ? y + a : y + 7;
             rzx_rect(tx, ty, 15, 15, c);
             ui_text(tx + 8, ty + 12, 11, W_BOLD, 0x000000, AT_CENTER, 15, letter);
-            if (d->note[k][0]) {
+            if (d->note[k][0] && !g_ui_nonames) {
                 int tw = ui_width(12, W_SEMI, d->note[k]) + 8, room = x + w - tx - 18;
                 if (tw > 140) tw = 140;
                 if (tw > room) tw = room;
@@ -318,10 +396,10 @@ static void ui_scroll(const RzxDeck *d, int x, int y, int w, int h, int vert) {
             }
         }
     }
-    ui_ac(vert, x, y, along / 2 - 1, 0, 2, across, UI_WHITE);
+    ui_ac(vert, x, y, head - 1, 0, 2, across, UI_WHITE);
 }
 
-/* Whole track between y and y+tall in one blue, the played part darker. */
+/* Whole track as a half waveform standing on y+tall, the played part darker. */
 static void ui_overview(const RzxDeck *d, int x0, int y, int width, int tall) {
     double length = d->wave_n / 150.0;
     if (!d->loaded || length <= 0) return;
@@ -330,11 +408,16 @@ static void ui_overview(const RzxDeck *d, int x0, int y, int width, int tall) {
         int a = (int)((double)x * d->wave_n / width), b = (int)((double)(x + 1) * d->wave_n / width);
         if (b <= a) b = a + 1;
         if (b > d->wave_n) b = d->wave_n;
-        int sum = 0;
-        for (int i = a; i < b; i++) sum += d->wave[i * 3] > d->wave[i * 3 + 1] ? d->wave[i * 3] : d->wave[i * 3 + 1];
-        int v = b > a ? sum / (b - a) * tall / 100 : 0;
-        if (v > tall) v = tall;
-        if (v) rzx_rect(x0 + x, y + (tall - v) / 2, 1, v, x < head ? 0x1D4E89 : 0x2F86E0);
+        /* the three bands over each other, coloured as on the middle screen;
+         * the part already played is dimmed */
+        const uint32_t band[3] = { rzx_band(0), rzx_band(1), rzx_band(2) };
+        for (int k = 0; k < 3; k++) {
+            int sum = 0;
+            for (int i = a; i < b; i++) sum += d->wave[i * 3 + k];
+            int v = b > a ? sum / (b - a) * tall / 100 : 0;
+            if (v > tall) v = tall;
+            if (v) rzx_rect(x0 + x, y + tall - v, 1, v, x < head ? (band[k] >> 1 & 0x7F7F7F) : band[k]);
+        }
     }
     if (d->loop) {
         int a = (int)(d->loop_in / 1000.0 / length * width), b = (int)(d->loop_out / 1000.0 / length * width);
@@ -354,9 +437,38 @@ static void ui_arrows(const RzxDeck *d, int x0, int y, int width) {
 }
 
 /* The time as shown (elapsed or remaining) with hundredths after it. */
+/* does the deck count down: the setting, or else as rekordbox has it */
+static int ui_remain(const RzxDeck *d) {
+    if (g_opt[OPT_TIME]) return g_opt[OPT_TIME] == 1;
+    return d->remain ^ g_flip_remain[d - g_decks];
+}
+
+/* the key as chosen: as rekordbox writes it, as a name (Em) or a number (9A) */
+static const char *ui_key_name(const char *key) {
+    static const char *const NAME[24] = {"Abm", "B", "Ebm", "F#", "Bbm", "Db", "Fm", "Ab", "Cm", "Eb", "Gm", "Bb",
+        "Dm", "F", "Am", "C", "Em", "G", "Bm", "D", "F#m", "A", "Dbm", "E"};
+    static const char *const ALSO[24] = {"G#m", "", "D#m", "Gb", "A#m", "C#", "", "G#", "", "D#", "", "A#",
+        "", "", "", "", "", "", "", "", "Gbm", "", "C#m", ""};
+    static __thread char s[4];
+    int at = -1, number;
+    char letter;
+    for (int k = 0; k < 24; k++)
+        if (!strcmp(key, NAME[k]) || !strcmp(key, ALSO[k])) at = k;
+    if (at < 0 && sscanf(key, "%d%c", &number, &letter) == 2 && number >= 1 && number <= 12)
+        at = (number - 1) * 2 + (letter == 'B');
+    if (at < 0 || !g_opt[OPT_KEY]) return key;
+    if (g_opt[OPT_KEY] == 1) return NAME[at];
+    snprintf(s, sizeof(s), "%d%c", at / 2 + 1, at & 1 ? 'B' : 'A');
+    return s;
+}
+
+static const char *ui_key(const RzxDeck *d) {
+    return d->loaded && d->key[0] ? ui_key_name(d->key) : "--";
+}
+
 static void ui_time(const RzxDeck *d, int x, int base, int size, int small) {
     double shown = 0;
-    if (d->loaded) shown = (d->remain ^ g_flip_remain[d - g_decks]) ? d->wave_n / 150.0 - d->pos : d->pos;
+    if (d->loaded) shown = ui_remain(d) ? d->wave_n / 150.0 - d->pos : d->pos;
     int ms = shown > 0 ? (int)(shown * 1000) : 0;
     char s[16];
     snprintf(s, sizeof(s), "%02d:%02d", ms / 60000 % 100, ms / 1000 % 60);
@@ -409,7 +521,7 @@ static int ui_bar(const RzxDeck *d) {
 /* DECK header over a large number */
 static void ui_number(int i, int x, int y) {
     char s[4];
-    ui_box(x, y, 64, 60, ST_EDGE);
+    ui_box(x, y, 64, 60, UI_DECK[i]);
     rzx_rect(x + 1, y + 1, 62, 14, UI_DECK[i]);
     ui_text(x + 32, y + 12, 10, W_BOLD, 0x000000, AT_CENTER, 60, "DECK");
     snprintf(s, sizeof(s), "%d", i + 1);
@@ -419,36 +531,50 @@ static void ui_number(int i, int x, int y) {
 /* The TRACK area: 190 pixels from y0. */
 /* art=1 for the stacked two-deck view: a small art thumbnail (deck number
  * badged in its corner) and a KEY readout, matching the real hardware. */
+/* Phase meter: which beat of the bar the deck is on, and under it the master
+ * deck's, to compare. The first beat of a bar is red. */
+static void ui_phase(int i, int x, int y) {
+    int master = -1;
+    for (int k = 0; k < 4; k++)
+        if (k != i && g_decks[k].master && g_decks[k].loaded) master = k;
+    if (ui_bar_phase(&g_decks[i]) < 0) return;
+    for (int row = 0; row < 2; row++) {
+        int deck = row ? master : i;
+        if (deck < 0) break;
+        double at = ui_bar_phase(&g_decks[deck]);
+        for (int b = 0; b < 4; b++)
+            rzx_rect(x + b * 58, y + row * 13, 52, 9,
+                     at >= 0 && (int)at == b ? (b ? (row ? ST_ORANGE : UI_WHITE) : UI_RED) : ST_EDGE);
+    }
+}
+
 static void ui_track_area_ex(int i, int y0, int art) {
+    int name_only = g_opt[OPT_RZX_TITLE];
     const RzxDeck *d = &g_decks[i];
     char s[48];
     int y = y0;
     if (art) {
-        if (d->loaded && d->art[0]) ui_art(i, d->art, 8, y + 4, 56, 56);
-        else ui_box(8, y + 4, 56, 56, ST_EDGE);
-        rzx_rect(8, y + 4, 56, 14, UI_DECK[i]);
-        snprintf(s, sizeof(s), "%d", i + 1);
-        ui_text(36, y + 15, 10, W_BOLD, 0x000000, AT_CENTER, 52, s);
+        ui_dbox(i, 8, y + 4, 56, 56, d->loaded ? d->art : NULL);
     } else
         ui_number(i, 8, y + 4);
     int tx = art ? 76 : 82;
     if (d->loaded) {
-        ui_text(tx, y + 24, 18, W_REG, UI_WHITE, AT_LEFT, art ? 286 : 280, d->title);
-        ui_text(tx, y + 48, 15, W_REG, ST_GREY, AT_LEFT, art ? 286 : 280, d->artist);
+        ui_text(tx, y + (name_only ? 36 : 24), name_only ? 20 : 18, W_REG, UI_WHITE, AT_LEFT, art ? 286 : 280, d->title);
+        if (!name_only) ui_text(tx, y + 48, 15, W_REG, ST_GREY, AT_LEFT, art ? 286 : 280, d->artist);
     } else
         ui_text(tx, y + 36, 18, W_REG, ST_GREY, AT_LEFT, art ? 286 : 280, "Not Loaded");
     rzx_rect(372, y + 6, 1, 52, ST_EDGE);
-    ui_text(386, y + 18, 11, W_SEMI, ST_GREY, AT_LEFT, 52, (d->remain ^ g_flip_remain[i]) ? "REMAIN" : "TIME");
+    ui_text(386, y + 18, 11, W_SEMI, ST_GREY, AT_LEFT, 52, ui_remain(d) ? "REMAIN" : "TIME");
     ui_box(440, y + 8, 46, 15, (d->auto_cue ^ g_flip_cue[i]) ? ST_RED : ST_EDGE);
     ui_text(463, y + 19, 10, W_BOLD, (d->auto_cue ^ g_flip_cue[i]) ? ST_RED : ST_GREY, AT_CENTER, 44, "A.CUE");
     if (art) {
         ui_text(493, y + 18, 10, W_SEMI, ST_GREY, AT_LEFT, 44, "KEY");
-        ui_text(493, y + 36, 14, W_REG, UI_WHITE, AT_LEFT, 44, d->loaded && d->key[0] ? d->key : "--");
+        ui_text(493, y + 36, 14, W_REG, UI_WHITE, AT_LEFT, 44, ui_key(d));
     }
     ui_time(d, 386, y + 58, 40, 26);
     ui_text(540, y + 18, 11, W_SEMI, ST_GREY, AT_LEFT, 56, "TEMPO");
-    ui_box(598, y + 8, 30, 15, d->master_tempo ? ST_RED : ST_EDGE);
-    ui_text(613, y + 19, 10, W_BOLD, d->master_tempo ? ST_RED : ST_GREY, AT_CENTER, 28, "MT");
+    ui_box(598, y + 8, 30, 15, (d->master_tempo ^ g_flip_mt[i]) ? ST_RED : ST_EDGE);
+    ui_text(613, y + 19, 10, W_BOLD, (d->master_tempo ^ g_flip_mt[i]) ? ST_RED : ST_GREY, AT_CENTER, 28, "MT");
     ui_tempo_text(d, s, sizeof(s));
     ui_text(648, y + 56, 24, W_LIGHT, UI_WHITE, AT_RIGHT, 100, s);
     ui_box(656, y + 6, 136, 56, d->master ? ST_ORANGE : ST_EDGE);
@@ -487,28 +613,32 @@ static void ui_track_area_ex(int i, int y0, int art) {
 
 static void ui_track_area(int i, int y0) { ui_track_area_ex(i, y0, 0); }
 
-/* The FX area: BEAT FX slots and RELEASE FX. */
+/* The FX area: one box for the unit's mode, tempo and beats, the three BEAT FX
+ * slots and RELEASE FX. */
 static void ui_fx_area(int side) {
-    static const int X[4] = {8, 202, 396, 622}, Wd[4] = {188, 188, 188, 170};
-    char top[4][32];
+    static const int X[4] = {118, 292, 466, 642}, Wd[4] = {168, 168, 168, 150};
     double bpm = 0;
+    char s[32];
     for (int i = 0; i < 4; i++)
         if (g_decks[i].loaded && (g_fx[side].channel == 996 + 2 * i || (g_fx[side].channel == 1014 && g_decks[i].master))) bpm = g_decks[i].bpm;
-    snprintf(top[0], sizeof(top[0]), "BEAT FX  %s", g_fx[side].found && g_fx[side].single ? "SINGLE" : "MULTI");
-    if (bpm > 0) snprintf(top[1], sizeof(top[1]), "BPM  %.1f", bpm);
-    else snprintf(top[1], sizeof(top[1]), "BPM  AUTO");
-    snprintf(top[2], sizeof(top[2]), "BEATS : %s", g_fx[side].found ? g_fx[side].slot[0].beat : "--");
-    snprintf(top[3], sizeof(top[3]), "RELEASE FX");
+    ui_box(8, 4, 104, 48, ST_EDGE);
+    snprintf(s, sizeof(s), "BEAT FX %s", g_fx[side].found && g_fx[side].single ? "SINGLE" : "MULTI");
+    ui_text(60, 18, 11, W_BOLD, ST_ORANGE, AT_CENTER, 100, s);
+    if (bpm > 0) snprintf(s, sizeof(s), "BPM %.1f", bpm);
+    else snprintf(s, sizeof(s), "BPM AUTO");
+    ui_text(60, 33, 12, W_SEMI, UI_WHITE, AT_CENTER, 100, s);
+    snprintf(s, sizeof(s), "BEATS %s", g_fx[side].found ? g_fx[side].slot[0].beat : "--");
+    ui_text(60, 48, 12, W_SEMI, ST_GREY, AT_CENTER, 100, s);
+    static const char *HEAD[4] = {"FX1", "FX2", "FX3", "RELEASE FX"};
     for (int k = 0; k < 4; k++) {
         int on = k < 3 && g_fx[side].found && g_fx[side].slot[k].on;
         const char *name = k < 3 && g_fx[side].found && g_fx[side].slot[k].effect >= 0 ? UI_FX[g_fx[side].slot[k].effect] : k == 3 && g_fx[side].release[0] ? g_fx[side].release : "--";
-        ui_text(X[k] + Wd[k] / 2, 17, 11, W_SEMI, ST_GREY, AT_CENTER, Wd[k], top[k]);
-        ui_button(X[k], 24, Wd[k], 38, "", 16, UI_WHITE, on ? ST_ORANGE : ST_EDGE, ST_FILL);
-        ui_text(X[k] + (Wd[k] - 20) / 2, 49, 16, W_SEMI, on ? ST_ORANGE : UI_WHITE, AT_CENTER, Wd[k] - 30, name);
-        for (int r = 0; k < 3 && r < 6; r++) rzx_rect(X[k] + Wd[k] - 18 + r, 40 + r, 11 - 2 * r, 1, ST_GREY);
+        ui_button(X[k], 4, Wd[k], 48, "", 16, UI_WHITE, on ? ST_ORANGE : ST_EDGE, ST_FILL);
+        ui_text(X[k] + 8, 18, 10, W_SEMI, ST_GREY, AT_LEFT, 90, HEAD[k]);
+        ui_text(X[k] + (Wd[k] - 14) / 2, 40, 16, W_SEMI, on ? ST_ORANGE : UI_WHITE, AT_CENTER, Wd[k] - 30, name);
+        for (int r = 0; k < 3 && r < 6; r++) rzx_rect(X[k] + Wd[k] - 18 + r, 30 + r, 11 - 2 * r, 1, ST_GREY);
     }
-    (void)side;
-    rzx_rect(0, 70, 800, 2, ST_EDGE);
+    rzx_rect(0, 56, 800, 2, ST_EDGE);
 }
 
 /* Pages of 5 x 4, as on the RZX's own BEAT FX SELECT screen. */
@@ -554,59 +684,83 @@ static void ui_release_list(int side) {
     (void)side;
 }
 
+static uint32_t cdj_fx_rgb(const char *name, uint32_t otherwise);
+static const uint32_t UI_MODE_RGB[8] = {0, 0xF2C01C, 0x2F8AE6, 0xD84FD0, 0xFF6A1A, 0x2FD06A, 0x21C4C4, 0x8C5CFF};
+
+/* where the header's buttons are: BEAT JUMP's two make the others move up */
+static int ui_jump_on(void) { return g_opt[OPT_JUMP] && g_opt[OPT_PHASE] != 2; }
+
 /* The PAD area: header and eight pads of the deck's current mode. */
 static void ui_pad_area(int i) {
     const RzxDeck *d = &g_decks[i];
     static const char *MODES[8] = {"HOT CUE", "PAD FX1", "SLICER", "SAMPLER", "BEAT JUMP", "PAD FX2", "SLICER LOOP", "VELOCITY SAMPLER"};
     static const char *JUMPS[8] = {"\xc2\xab 1", "1 \xc2\xbb", "\xc2\xab 2", "2 \xc2\xbb", "\xc2\xab 3", "3 \xc2\xbb", "\xc2\xab 4", "4 \xc2\xbb"};
-    int mode = g_pads[i];
+    int mode = g_pads[i] & 7, filled = g_opt[OPT_FILLED], jump = ui_jump_on();
     char s[32];
     rzx_read_padfx();
     rzx_read_sampler();
-    ui_button(8, 80, 190, 24, MODES[mode], 13, UI_WHITE, ST_EDGE, ST_FILL);
-    rzx_rect(8, 106, 60, 3, UI_DECK[i]);
-    /* COLOR: off (default) shows only a coloured border on each hot cue pad;
-     * on fills the whole pad with its colour, as on the real play screen.
-     * We have no MIDI note for it, so it is a local-only, display-only toggle. */
-    int color = !g_color_off[i];
-    if (g_stems_on) ui_button(444, 80, 170, 24, "STEMS", 11, UI_WHITE, ST_EDGE, ST_FILL);
-    ui_button(622, 80, 170, 24, "COLOR", 11, color ? 0x000000 : UI_WHITE, ST_EDGE, color ? ST_ORANGE : ST_FILL);
+    ui_button(8, 64, jump ? 150 : 190, 24, MODES[mode], 13, UI_WHITE, ST_EDGE, ST_FILL);
+    rzx_rect(8, 90, 60, 3, UI_DECK[i]);
+    if (jump) {
+        ui_button(168, 64, 76, 24, "< 1 BEAT", 11, UI_WHITE, ST_EDGE, ST_FILL);
+        ui_button(476, 64, 76, 24, "1 BEAT >", 11, UI_WHITE, ST_EDGE, ST_FILL);
+        double own = ui_bar_phase(d);
+        int master = -1;
+        for (int k = 0; k < 4; k++)
+            if (k != i && g_decks[k].master && g_decks[k].loaded) master = k;
+        for (int row = 0; own >= 0 && row < 2; row++) {
+            double at = row ? master >= 0 ? ui_bar_phase(&g_decks[master]) : -1 : own;
+            if (row && master < 0) break;
+            for (int b = 0; b < 4; b++)
+                rzx_rect(253 + b * 55, 65 + row * 13, 51, 9,
+                         at >= 0 && (int)at == b ? (b ? (row ? ST_ORANGE : UI_WHITE) : UI_RED) : ST_EDGE);
+        }
+    } else if (g_opt[OPT_PHASE] != 2)
+        ui_phase(i, 287, 65);
+    if (g_stems_on) ui_button(664, 64, 128, 24, "STEMS", 11, UI_WHITE, ST_EDGE, ST_FILL);
     for (int k = 0; k < 8; k++) {
-        int x = 8 + k % 4 * 197, y = 116 + k / 4 * 76;
-        uint32_t c = 0x2A2C30;
+        int x = 8 + k % 4 * 197, y = 100 + k / 4 * 85;
         int set = mode != 0 || (d->loaded && d->hot[k] >= 0);
-        uint32_t hot = mode == 0 && set ? rzx_hot_rgb(d, k, UI_HOT[k]) : 0;
-        if (mode == 4) c = 0x8A5A20;
-        else if (mode != 0) c = ST_EDGE;
-        else if (set) c = hot;
-        /* a pad being pressed on the controller glows; a quick tap stays lit briefly */
-        int press = (g_pad_held[i] >> k & 1) || (g_pad_at[i][k] && GetTickCount() - (DWORD)g_pad_at[i][k] < 150);
-        rzx_rect(x, y, 193, 72, press ? 0x2F6FD0 : mode == 0 && set && color ? hot : 0x101113);
-        ui_box(x, y, 193, 72, press ? UI_WHITE : c);
-        if (press) { ui_box(x + 1, y + 1, 191, 70, UI_WHITE); ui_box(x + 2, y + 2, 189, 68, UI_WHITE); }
+        const struct RzxPad *fx = mode == 1 || mode == 5 ? &g_padfx[i][mode == 5][k] : NULL;
+        const char *smp = mode == 3 || mode == 7 ? g_sampler[g_sampler_bank * 16 + (i & 1) * 8 + k] : NULL;
+        uint32_t c = !set ? 0x2A2C30 : mode == 0 ? rzx_hot_rgb(d, k, UI_HOT[k]) : UI_MODE_RGB[mode];
+        if (fx && fx->name[0]) c = cdj_fx_rgb(fx->name, c);
+        /* a pad being pressed on the controller lights; a quick tap stays lit briefly */
+        int press = !g_opt[OPT_LIGHT_OFF] &&
+                    ((g_pad_held[i] >> k & 1) || (g_pad_at[i][k] && GetTickCount() - (DWORD)g_pad_at[i][k] < 150));
+        uint32_t fill = filled && set ? c : 0x101113;
+        if (press) {
+            fill = c;
+            if (filled) {
+                fill = 0;
+                for (int b = 0; b < 24; b += 8) fill |= (((c >> b & 255) * 45 + 255 * 55) / 100) << b;
+            }
+        }
+        int dark = press || (filled && set);
+        uint32_t fg = dark ? 0x000000 : UI_WHITE, soft = dark ? 0x000000 : ST_GREY;
+        rzx_rect(x, y, 193, 80, fill);
+        ui_box(x, y, 193, 80, press && filled ? UI_WHITE : c);
+        if (press && filled) ui_box(x + 1, y + 1, 191, 78, UI_WHITE);
         if (mode == 0) {
             snprintf(s, sizeof(s), "%c", 'A' + k);
-            ui_text(x + 10, y + 22, 16, W_BOLD, set ? (color ? 0x000000 : c) : 0x44474D, AT_LEFT, 20, s);
+            ui_text(x + 10, y + 24, 16, W_BOLD, dark ? 0x000000 : set ? c : 0x44474D, AT_LEFT, 20, s);
             if (!set) continue;
             snprintf(s, sizeof(s), "%02d:%02d", (int)d->hot[k] / 60000, (int)d->hot[k] / 1000 % 60);
-            ui_text(x + 10, y + 54, 16, W_REG, UI_WHITE, AT_LEFT, 176, d->note[k][0] ? d->note[k] : s);
-        } else {
-            if (mode == 4) snprintf(s, sizeof(s), "%s", JUMPS[k]);
-            else if (mode == 2 || mode == 6) snprintf(s, sizeof(s), "SLICE %d", k + 1);
-            else if (mode == 3 || mode == 7) snprintf(s, sizeof(s), "SAMPLE %d", (i & 1) * 8 + k + 1);
-            else snprintf(s, sizeof(s), "PAD %d", k + 1);
-            const struct RzxPad *fx = mode == 1 || mode == 5 ? &g_padfx[i][mode == 5][k] : NULL;
-            const char *smp = mode == 3 || mode == 7 ? g_sampler[g_sampler_bank * 16 + (i & 1) * 8 + k] : NULL;
-            if (smp && smp[0]) {
-                snprintf(s, sizeof(s), "SAMPLE %d", (i & 1) * 8 + k + 1);
-                ui_text(x + 10, y + 28, 16, W_SEMI, UI_WHITE, AT_LEFT, 176, smp);
-                ui_text(x + 10, y + 56, 15, W_REG, ST_GREY, AT_LEFT, 176, s);
-            } else if (fx && fx->name[0]) {
-                ui_text(x + 10, y + 28, 16, W_SEMI, UI_WHITE, AT_LEFT, 176, fx->name);
-                ui_text(x + 10, y + 56, 15, W_REG, ST_GREY, AT_LEFT, 176, fx->value);
-            } else
-                ui_text(x + 96, y + 43, 17, W_SEMI, UI_WHITE, AT_CENTER, 180, s);
+            ui_text(x + 10, y + 60, 16, W_REG, fg, AT_LEFT, 176, d->note[k][0] ? d->note[k] : s);
+            continue;
         }
+        if (mode == 4) snprintf(s, sizeof(s), "%s", JUMPS[k]);
+        else if (mode == 2 || mode == 6) snprintf(s, sizeof(s), "SLICE %d", k + 1);
+        else if (mode == 3 || mode == 7) snprintf(s, sizeof(s), "SAMPLE %d", (i & 1) * 8 + k + 1);
+        else snprintf(s, sizeof(s), "PAD %d", k + 1);
+        if (smp && smp[0]) {
+            ui_text(x + 10, y + 32, 16, W_SEMI, fg, AT_LEFT, 176, smp);
+            ui_text(x + 10, y + 64, 15, W_REG, soft, AT_LEFT, 176, s);
+        } else if (fx && fx->name[0]) {
+            ui_text(x + 10, y + 32, 16, W_SEMI, fg, AT_LEFT, 176, fx->name);
+            ui_text(x + 10, y + 64, 15, W_REG, soft, AT_LEFT, 176, fx->value);
+        } else
+            ui_text(x + 96, y + 47, 17, W_SEMI, fg, AT_CENTER, 180, s);
     }
     rzx_rect(0, 272, 800, 2, ST_EDGE);
 }
@@ -614,12 +768,12 @@ static void ui_pad_area(int i) {
 static void ui_memory_area(int i) {
     const RzxDeck *d = &g_decks[i];
     char s[32];
-    ui_button(8, 80, 190, 24, "MEMORY CUE", 13, UI_WHITE, ST_EDGE, ST_FILL);
-    rzx_rect(8, 106, 60, 3, ST_RED);
+    ui_button(8, 64, 190, 24, "MEMORY CUE", 13, UI_WHITE, ST_EDGE, ST_FILL);
+    rzx_rect(8, 90, 60, 3, ST_RED);
     for (int m = 0; m < 10; m++) {
-        int x = 8 + m % 5 * 158, y = 116 + m / 5 * 76;
-        rzx_rect(x, y, 154, 72, 0x101113);
-        ui_box(x, y, 154, 72, 0x2A2C30);
+        int x = 8 + m % 5 * 158, y = 100 + m / 5 * 85;
+        rzx_rect(x, y, 154, 80, 0x101113);
+        ui_box(x, y, 154, 80, 0x2A2C30);
         if (m >= d->mem_n) continue;
         snprintf(s, sizeof(s), "%02d:%06.3f", (int)d->mem[m] / 60000, (double)((int)d->mem[m] % 60000) / 1000);
         ui_text(x + 10, y + 24, 14, W_REG, UI_WHITE, AT_LEFT, 136, d->mem_note[m][0] ? d->mem_note[m] : s);
@@ -651,7 +805,7 @@ static void ui_info_one(int i) {
         for (int k = 0; k < 5; k++) {
             if (k == 0) snprintf(s, sizeof(s), "%02d:%02d", len / 60, len % 60);
             if (k == 1) snprintf(s, sizeof(s), "%.2f", d->bpm / (1 + t / 100));
-            if (k == 2) snprintf(s, sizeof(s), "%s", d->key[0] ? d->key : "--");
+            if (k == 2) snprintf(s, sizeof(s), "%s", ui_key(d));
             if (k == 3) snprintf(s, sizeof(s), d->tempo_range >= 100 ? "WIDE" : "\xc2\xb1%d %%", d->tempo_range);
             if (k == 4) snprintf(s, sizeof(s), "%d", ui_bar(d));
             ui_text(280, 108 + k * 34, 12, W_SEMI, ST_GREY, AT_LEFT, 120, KEY[k]);
@@ -697,7 +851,7 @@ static void ui_cfx_menu(void) {
     rzx_rect(16, 56, 768, 1, ST_EDGE);
     if (!multi)
         for (int k = 0; k < 6; k++)
-            ui_cfx_cell(204 + k % 2 * 200, 100 + k / 2 * 92, 192, NULL, UI_CFX[k], g_cfx[k] == 1);
+            ui_cfx_cell(204 + k % 2 * 200, 100 + k / 2 * 92, 192, NULL, UI_CFX[k], g_cfx_single == k + 1);
     else if (pick >= 0 && pick < 6) {
         ui_text(400, 84, 15, W_SEMI, ST_GREY, AT_CENTER, 400, STRIP[pick]);
         for (int k = 0; k < g_cfxm.nitem && k < 9; k++)
@@ -741,7 +895,14 @@ static void ui_xy(int side, int repeat) {
     ui_text(780, 232, 12, W_SEMI, ST_GREY, AT_RIGHT, 120, repeat ? "BEATS" : "BEAT FX");
     if (repeat) {
         static const char *B[8] = {"1/128", "1/64", "1/32", "1/16", "1/8", "1/4", "1/2", "1"};
-        for (int k = 0; k < 8; k++) ui_text(48 + k * 100, 262, 11, W_REG, ST_GREY, AT_CENTER, 90, B[k]);
+        int at = g_xy_on[side] || g_xy_hold[side] ? g_xy_x[side] / 100 : -1;
+        for (int k = 0; k < 8; k++) ui_text(48 + k * 100, 262, at == k ? 16 : 11, at == k ? W_BOLD : W_REG, at == k ? ST_ORANGE : ST_GREY, AT_CENTER, 90, B[k]);
+        int deck = (int)g_side_deck[side], pad = (int)g_last_sample[deck];
+        char what[128];
+        rzx_read_sampler();
+        const char *name = g_sampler[g_sampler_bank * 16 + (deck & 1) * 8 + pad];
+        snprintf(what, sizeof(what), "REPEATS PAD %d  %s", pad + 1, name);
+        ui_text(12, 468, 13, W_SEMI, UI_WHITE, AT_LEFT, 300, what);
     } else {
         /* the 3 Beat FX slots, highlighting whichever one is switched on */
         for (int k = 0; k < 3; k++) {
@@ -832,33 +993,63 @@ static int ui_stems_deck(int side) {
     return -1;
 }
 
+#include "rzx_cdjui.h"
+
 static void ui_side(int i, int side) {
     rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x000000);
     int view = g_sview[side];
     if (view >= 3) { ui_xy(side, view == 4); return; }
-    if (view == 1 && g_info2[side]) {           /* two decks, the one in use below */
+    if (view == 1 && g_info2[side] && RZX_CDJ_THEME) { cdj_two(i); return; }
+    else if (view == 1 && g_info2[side]) {      /* two decks, the one in use below */
         ui_track_area_ex(i ^ 2, 28, 1);
         rzx_rect(0, 240, 800, 2, ST_EDGE);
         ui_track_area_ex(i, 262, 1);
         return;
     }
-    if (view == 1) ui_info_one(i);
+    if (view == 0 && RZX_CDJ_THEME) { cdj_side(i, side); return; }
+    if (view == 1 && RZX_CDJ_THEME) { cdj_info(i); cdj_player(i); }
+    else if (view == 1) ui_info_one(i);
     else {
         ui_fx_area(side);
         if (view == 2) ui_memory_area(i);
         else ui_pad_area(i);
     }
-    ui_track_area(i, 278);
+    if (view != 1 || !RZX_CDJ_THEME) ui_track_area(i, 278);
     if (view != 1) { ui_fx_list(side); ui_release_list(side); }
     int stems = ui_stems_deck(side);
     if (stems >= 0) ui_stems(stems);
 }
 
+/* The start-up screen, on all three screens for the first few seconds. */
+#define RZX_BOOT_MS 5000
+static void ui_boot(void) {
+    rzx_rect(0, 0, RZX_FRAME_W, RZX_FRAME_H, 0x000000);
+    ui_text(400, 262, 64, W_LIGHT, UI_WHITE, AT_CENTER, 700, "DDJ-RZX");
+    ui_text(16, 462, 15, W_REG, ST_GREY, AT_LEFT, 500, "DDJ-RZX plugin by kenny-aka-max");
+    ui_text(784, 462, 15, W_REG, ST_GREY, AT_RIGHT, 200, RZX_VERSION);
+}
+
 /* ---- middle screen: WAVEFORM ---- */
-static void ui_sync_master(const RzxDeck *d, int x, int y, int w) {
-    ui_button(x, y, w, 20, "SYNC", 11, d->sync ? 0x000000 : ST_GREY, ST_EDGE, d->sync ? UI_WHITE : ST_FILL);
-    ui_button(x + (w > 60 ? w + 2 : 0), y + (w > 60 ? 0 : 24), w, 20, "MASTER", 11,
-              d->master ? 0x000000 : ST_GREY, ST_EDGE, d->master ? ST_ORANGE : ST_FILL);
+/* SYNC over MASTER, thin, under a narrow deck square */
+static void ui_sync_stack(const RzxDeck *d, int x, int y, int w) {
+    ui_button(x, y, w, 13, "SYNC", 8, d->sync ? 0x000000 : ST_GREY, ST_EDGE, d->sync ? UI_WHITE : ST_FILL);
+    ui_button(x, y + 14, w, 13, "MASTER", 8, d->master ? 0x000000 : ST_GREY, ST_EDGE, d->master ? ST_ORANGE : ST_FILL);
+}
+
+/* SYNC over MASTER on the middle screen: how tall each is, for a deck of
+ * height h. The taps use the same figure. */
+static int ui_sync_h(int h) { return h >= 150 ? 26 : h >= 110 ? 22 : h >= 86 ? 15 : 12; }
+/* where SYNC starts in a lying deck lane of height h */
+static int ui_sync_y(int n, int colw, int h) {          /* two decks: centred on the waveform */
+    int under = colw > 46 ? 56 : 48, mid = h / 2 - ui_sync_h(h);
+    int low = h - 2 * ui_sync_h(h) - 5;                  /* four: a gap under them */
+    if (n == 4 && under > low) return low;
+    return n == 2 && mid > under ? mid : under;
+}
+static void ui_sync_tall(const RzxDeck *d, int x, int y, int w, int bh) {
+    ui_button(x, y, w, bh, "SYNC", bh > 16 ? 11 : 9, d->sync ? 0x000000 : ST_GREY, ST_EDGE, d->sync ? UI_WHITE : ST_FILL);
+    ui_button(x, y + bh + 1, w, bh, "MASTER", bh > 16 ? 11 : 9, d->master ? 0x000000 : ST_GREY, ST_EDGE,
+              d->master ? ST_ORANGE : ST_FILL);
 }
 
 static void ui_middle(void) {
@@ -870,24 +1061,20 @@ static void ui_middle(void) {
         int i = four ? FOUR[k] : (int)g_side_deck[k];
         const RzxDeck *d = &g_decks[i];
         int bar = ui_bar(d);
-        snprintf(s, sizeof(s), "%d", i + 1);
+        snprintf(s, sizeof(s), "%d", bar);
         if (!vert) {
             int h = 480 / n, y = k * h;
-            ui_box(2, y + 2, 44, h - 4, UI_DECK[i]);
-            ui_text(24, y + h / 2 + 9, 26, W_REG, UI_WHITE, AT_CENTER, 40, s);
-            ui_scroll(d, 48, y + 4, 686, h - 8, 0);
-            ui_sync_master(d, 740, y + h / 2 - 22, 56);
-            if (bar) { snprintf(s, sizeof(s), "%d", bar); ui_text(396, y + h - 6, 12, W_SEMI, UI_WHITE, AT_LEFT, 60, s); }
+            ui_scroll(d, 0, y + 4, 800, h - 8, 0);
+            ui_dbox(i, 2, y + 2, 44, 44, NULL);
+            ui_sync_tall(d, n == 4 ? 6 : 2, y + ui_sync_y(n, 46, h), 44, ui_sync_h(h));
+            if (bar) ui_text(406, y + h - 6, 12, W_SEMI, UI_WHITE, AT_LEFT, 60, s);
             rzx_rect(0, y + h - 1, 800, 1, ST_EDGE);
         } else {
             int w = 800 / n, x = k * w;
-            ui_box(x + 2, 2, w - 4, 24, UI_DECK[i]);
-            ui_text(x + w / 2, 20, 16, W_SEMI, UI_WHITE, AT_CENTER, w - 8, s);
-            ui_scroll(d, x + 6, 30, w - 12, 420, 1);
-            int bw = four ? 92 : 120;
-            ui_button(x + w / 2 - bw - 2, 454, bw, 22, "SYNC", 11, d->sync ? 0x000000 : ST_GREY, ST_EDGE, d->sync ? UI_WHITE : ST_FILL);
-            ui_button(x + w / 2 + 2, 454, bw, 22, "MASTER", 11, d->master ? 0x000000 : ST_GREY, ST_EDGE, d->master ? ST_ORANGE : ST_FILL);
-            if (bar) { snprintf(s, sizeof(s), "%d", bar); ui_text(x + 10, 236, 12, W_SEMI, UI_WHITE, AT_LEFT, 60, s); }
+            ui_dbox(i, x + w / 2 - 22, 2, 44, 38, NULL);
+            ui_scroll(d, x + 6, 44, w - 12, 388, 1);
+            cdj_sync_bar(d, x + 6, 436, w - 12);
+            if (bar) ui_text(x + 10, 248, 12, W_SEMI, UI_WHITE, AT_LEFT, 60, s);
             rzx_rect(x + w - 1, 0, 1, 480, ST_EDGE);
         }
     }
@@ -917,7 +1104,7 @@ static void ui_folders(void) {
     for (int k = 0; k < g_tree.n; k++) {
         int y = 52 + k * 34, sel = g_tree.first + k == g_tree.sel;
         int x = 20 + 30 * (g_tree.row[k].depth < 8 ? g_tree.row[k].depth : 8);
-        rzx_rect(8, y, 784, 32, sel ? 0x1D4F91 : k % 2 ? 0x0C0D0F : 0x000000);
+        rzx_rect(8, y, 784, 32, sel ? (g_opt[OPT_APPEAR] ? 0x9CCBFF : 0x1D4F91) : k % 2 ? 0x0C0D0F : 0x000000);
         if (sel) rzx_rect(8, y, 4, 32, 0x6FB4FF);
         ui_text(x + 8, y + 22, 14, W_SEMI, g_tree.row[k].open ? 0x8FC7FF : ST_GREY, AT_CENTER, 24,
                 g_tree.row[k].open ? "\xe2\x96\xbc" : "\xe2\x80\xa2");
@@ -933,8 +1120,11 @@ static void ui_browse(void) {
     ui_path(g_browse.path, "BROWSE");
     snprintf(s, sizeof(s), "%d / %d", g_browse.sel + 1, g_browse.rows);
     ui_text(788, 22, 14, W_SEMI, ST_GREY, AT_RIGHT, 160, s);
-    ui_text(56, 44, 11, W_SEMI, ST_GREY, AT_LEFT, 80, "TITLE");
-    ui_text(438, 44, 11, W_SEMI, ST_GREY, AT_LEFT, 80, "ARTIST");
+    ui_text(92, 44, 11, W_SEMI, ST_GREY, AT_LEFT, 80, "TITLE");
+    int stars = !g_opt[OPT_STARS_OFF];             /* without them title and artist are wider */
+    int artist = stars ? 412 : 446;
+    ui_text(artist, 44, 11, W_SEMI, ST_GREY, AT_LEFT, 80, "ARTIST");
+    if (stars) ui_text(586, 44, 11, W_SEMI, ST_GREY, AT_LEFT, 80, "RATING");
     ui_text(728, 44, 11, W_SEMI, ST_GREY, AT_RIGHT, 80, "BPM");
     ui_text(788, 44, 11, W_SEMI, ST_GREY, AT_RIGHT, 40, "KEY");
     rzx_rect(8, 49, 784, 1, ST_EDGE);
@@ -943,23 +1133,25 @@ static void ui_browse(void) {
         int played = g_browse.row[k].played;          /* green, with a tick */
         uint32_t dim = sel ? UI_WHITE : ST_GREY, name = played ? (sel ? 0x8CFF8C : 0x3FCB4F) : UI_WHITE;
         if (sel) picked = k;
-        rzx_rect(8, y, 784, 32, sel ? 0x1D4F91 : k % 2 ? 0x0C0D0F : 0x000000);
+        rzx_rect(8, y, 784, 32, sel ? (g_opt[OPT_APPEAR] ? 0x9CCBFF : 0x1D4F91) : k % 2 ? 0x0C0D0F : 0x000000);
         if (sel) rzx_rect(8, y, 4, 32, 0x6FB4FF);
         if (played) snprintf(s, sizeof(s), "\xe2\x9c\x93");
         else snprintf(s, sizeof(s), "%d", g_browse.first + k + 1);
-        ui_text(32, y + 21, played ? 16 : 12, W_SEMI, played ? name : dim, AT_CENTER, 40, s);
-        ui_text(56, y + 22, 16, W_SEMI, name, AT_LEFT, 370, g_browse.row[k].title);
-        ui_text(438, y + 22, 14, W_REG, sel ? UI_WHITE : 0xB4B7BD, AT_LEFT, 228, g_browse.row[k].artist);
+        ui_text(66, y + 21, played ? 16 : 12, W_SEMI, played ? name : dim, AT_CENTER, 40, s);
+        ui_box(14, y + 1, 30, 30, ST_EDGE);
+        if (g_browse.row[k].art[0]) ui_thumb(g_browse.row[k].art, 14, y + 1);
+        ui_text(92, y + 22, 16, W_SEMI, name, AT_LEFT, artist - 102, g_browse.row[k].title);
+        ui_text(artist, y + 22, 14, W_REG, sel ? UI_WHITE : 0xB4B7BD, AT_LEFT, stars ? 162 : 220, g_browse.row[k].artist);
+        if (stars) ui_text(586, y + 22, 15, W_REG, g_browse.row[k].rating ? UI_WHITE : ST_GREY, AT_LEFT, 90, ui_stars(g_browse.row[k].rating));
         if (g_browse.row[k].bpm > 0) snprintf(s, sizeof(s), "%.1f", g_browse.row[k].bpm / 100.0);
         else snprintf(s, sizeof(s), "--");
         ui_text(728, y + 22, 15, W_SEMI, UI_WHITE, AT_RIGHT, 60, s);
-        ui_text(788, y + 22, 14, W_SEMI, sel ? UI_WHITE : 0x8FC7FF, AT_RIGHT, 52, g_browse.row[k].key);
+        ui_text(788, y + 22, 14, W_SEMI, sel ? UI_WHITE : 0x8FC7FF, AT_RIGHT, 52, ui_key_name(g_browse.row[k].key));
     }
     rzx_rect(8, 430, 784, 1, ST_EDGE);
     if (picked >= 0) {                  /* the rest of what is known about the selected track */
         ui_text(12, 450, 13, W_REG, 0xB4B7BD, AT_LEFT, 250, g_browse.picked.genre);
-        ui_text(280, 450, 13, W_REG, 0xB4B7BD, AT_LEFT, 380, g_browse.picked.album);
-        ui_text(788, 452, 15, W_REG, UI_WHITE, AT_RIGHT, 100, ui_stars(g_browse.picked.rating));
+        ui_text(280, 450, 13, W_REG, 0xB4B7BD, AT_LEFT, 500, g_browse.picked.album);
         ui_text(12, 472, 13, W_REG, ST_GREY, AT_LEFT, 776, g_browse.picked.comment);
     }
 }

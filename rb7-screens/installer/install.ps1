@@ -73,6 +73,20 @@ function Install-Into($dir) {
             [IO.File]::WriteAllText($map, $text, (New-Object Text.UTF8Encoding($false)))
             Write-Host "Stem controls added to $map"
         }
+        # Beat loop sizes and key shift for the CDJ theme's menus. CC BC xx.
+        $text = [IO.File]::ReadAllText($map)
+        if ($text -notmatch ',BC20,0,1,2,3,') {
+            if (-not (Test-Path "$map.bak")) { Copy-Item $map "$map.bak" }
+            if (-not $text.EndsWith("`n")) { $text += "`r`n" }
+            $names = 'BeatLoop1_16', 'BeatLoop1_8', 'BeatLoop1_4', 'BeatLoop1_2', 'BeatLoop1', 'BeatLoop2', 'BeatLoop4',
+                     'BeatLoop8', 'KeyReset', 'SemitoneDown', 'SemitoneUp', 'KeySync'
+            foreach ($k in 0..($names.Count - 1)) {
+                $code = 'BC{0:X2}' -f (0x20 + $k)
+                $text += "$($names[$k]),$($names[$k]),Button,$code,0,1,2,3,$code,0,1,2,3,,RZX screen`r`n"
+            }
+            [IO.File]::WriteAllText($map, $text, (New-Object Text.UTF8Encoding($false)))
+            Write-Host "Beat loop and key controls added to $map"
+        }
     }
 }
 function Get-State($dir) {
@@ -140,9 +154,9 @@ try {
             Remove-Item $target
             $map = Join-Path $version.FullName 'MidiMappings\DDJ-RZX.midi.csv'
             if (Test-Path "$map.bak") { Move-Item "$map.bak" $map -Force }    # the mapping as it was
-            foreach ($f in $files) { Remove-Item (Join-Path $version.FullName $f) -ErrorAction SilentlyContinue }
+            foreach ($f in $files | Where-Object { $_ -ne 'rzx.ini' }) { Remove-Item (Join-Path $version.FullName $f) -ErrorAction SilentlyContinue }
             if (Test-Path $backup) { Move-Item $backup $target }
-            Write-Host 'Removed.'
+            Write-Host 'Removed. Your settings (rzx.ini) are kept for the next install.'
         } else { Write-Host 'Our version.dll is not installed here.' }
     } else { throw 'No such choice.' }
 } catch { Write-Host "Failed: $($_.Exception.Message)" }

@@ -17,6 +17,11 @@ XDJ-RX.
 
 ## New: the DDJ-RZX screens under rekordbox 7
 
+**v2.3:** a CDJ-3000 style theme, on-screen settings and working Sound Color FX.
+
+<img src="docs/images/rb7-v23-cdj-middle-2deck.jpg" alt="CDJ-3000 theme, middle screen" width="49%">
+<img src="docs/images/rb7-v23-cdj-side-left.jpg" alt="CDJ-3000 theme, side screen" width="49%">
+
 ![Left, middle and right screens drawn from a running rekordbox 7, shown in the included emulator](docs/images/rb7-screens-emulator.png)
 
 rekordbox 7 does not drive this controller's screens. [`rb7-screens/`](rb7-screens/)

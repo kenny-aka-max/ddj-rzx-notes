@@ -3,7 +3,8 @@
  * model: +0x100 row -> record index
  * records: a {pointer, allocated, used} array of records, found by its contents
  * record (vtable): +0x20 title, +0xD0 artist, +0x108 album, +0x180 genre, +0x210 key,
- *                  +0x360 comment, +0x378 rating 0..5, +0x3A8 BPM x100, +0x3F0 ANLZ path */
+ *                  +0x360 comment, +0x378 rating 0..5, +0x3A8 BPM x100, +0x3E8 artwork jpg,
+ *                  +0x3F0 ANLZ path */
 #pragma once
 
 #define RZX_LIST_VTABLE   g_prof.vt_list
@@ -17,7 +18,7 @@ typedef struct { char album[128], genre[64], comment[128], key[16]; int rating; 
 
 static struct {
     int rows, sel, first, n;
-    struct { char title[128], artist[96], key[16]; int bpm, played; } row[RZX_BROWSE_ROWS];
+    struct { char title[128], artist[96], key[16]; int bpm, played, rating; char art[520]; } row[RZX_BROWSE_ROWS];
     RzxDetails picked;
     char path[512];                     /* what led to this list */
 } g_browse;
@@ -503,13 +504,16 @@ static void rzx_read_browse(HANDLE p, uintptr_t base) {
         uintptr_t rec = 0;
         if (order && rzx_rd(p, order + 4 * (uintptr_t)(first + i), &index, 4) && index < used)
             rec = rzx_q(p, records + 8 * (uintptr_t)index);
-        g_browse.row[i].title[0] = g_browse.row[i].artist[0] = g_browse.row[i].key[0] = 0;
-        g_browse.row[i].bpm = g_browse.row[i].played = 0;
+        g_browse.row[i].title[0] = g_browse.row[i].artist[0] = g_browse.row[i].key[0] = g_browse.row[i].art[0] = 0;
+        g_browse.row[i].bpm = g_browse.row[i].played = g_browse.row[i].rating = 0;
         if (rec && rzx_q(p, rec) == base + RZX_RECORD_VTABLE) {
             rzx_str(p, rzx_q(p, rec + 0x20), g_browse.row[i].title, sizeof(g_browse.row[i].title));
             rzx_str(p, rzx_q(p, rec + 0xD0), g_browse.row[i].artist, sizeof(g_browse.row[i].artist));
             rzx_str(p, rzx_q(p, rec + 0x210), g_browse.row[i].key, sizeof(g_browse.row[i].key));
             rzx_rd(p, rec + 0x3A8, &g_browse.row[i].bpm, 4);
+            rzx_rd(p, rec + 0x378, &g_browse.row[i].rating, 1);
+            if (g_browse.row[i].rating < 0 || g_browse.row[i].rating > 5) g_browse.row[i].rating = 0;
+            rzx_str(p, rzx_q(p, rec + 0x3E8), g_browse.row[i].art, sizeof(g_browse.row[i].art));
             char file[520];
             rzx_str(p, rzx_q(p, rec + 0x3F0), file, sizeof(file));
             g_browse.row[i].played = file[0] && rzx_was_played(file);

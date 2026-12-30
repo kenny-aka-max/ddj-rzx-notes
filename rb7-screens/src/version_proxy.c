@@ -188,6 +188,10 @@ static DWORD WINAPI rzx_screen_thread(LPVOID arg) {
     /* rekordbox's own threads come first: a late screen frame does no harm */
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     while (jpeg) {
+        /* smoothness and picture quality can be changed while running */
+        step = freq.QuadPart / (g_opt[OPT_FPS30] && fps > 30 ? 30 : fps);
+        g_quality = g_opt[OPT_QUALITY] == 1 ? 85 : g_opt[OPT_QUALITY] == 2 ? 75
+                  : quality >= 50 && quality <= 100 ? quality : 93;
         if (c->connected) {
             LARGE_INTEGER t0, t1;
             QueryPerformanceCounter(&t0);
@@ -314,6 +318,8 @@ static DWORD WINAPI rzx_tcp_thread(LPVOID unused) {
     rzx_log(all_ok ? "all six ports connected; streaming test pattern"
                     : "NOT all six ports connected; streaming what we have");
 
+    rzx_opt_load(&g_view);
+    rzx_opt_save(g_view);
     timeBeginPeriod(1);   /* so Sleep() can pace frames */
     g_jpeg_avx2 = rzx_setting("avx2", 1) && j_has_avx2();
     rzx_log("compression: %s", g_jpeg_avx2 ? "AVX2" : "SSE2");  /* before the screen threads log */
@@ -347,6 +353,7 @@ static DWORD WINAPI rzx_tcp_thread(LPVOID unused) {
             rzx_log("tap: screen %d at %d,%d", screen, x, y);
             rzx_tap(screen, x, y);
         }
+        rzx_opt_save(g_view);
         static int reading;
         static DWORD beat;              /* a long gap here means the whole process froze */
         if (beat && GetTickCount() - beat > 700) rzx_log("stall: deck loop was held for %lu ms", GetTickCount() - beat);
@@ -411,6 +418,7 @@ static DWORD WINAPI rzx_arm_thread(LPVOID unused) {
         InterlockedExchange(&g_arming, 1);
         rzx_log("midi: handshake %s", rzx_midi_run_handshake(rzx_log) ? "succeeded" : "failed");
         InterlockedExchange(&g_arming, 0);
+        InterlockedExchange(&g_armed_at, (LONG)(GetTickCount() | 1));
     }
 }
 

@@ -24,8 +24,9 @@ Other version:
     load a track and read rzx.log.
 
 
-Upgrading: close rekordbox, run install.bat again and choose I (v2.2 adds
-the stem lines to the MIDI mapping).
+Upgrading: close rekordbox, run install.bat and choose U, then run it again
+and choose I. Your settings (rzx.ini) are kept.
+Settings: tap the gear on the middle screen.
 
 Stems (when enabled in rekordbox): either SHIFT + TRIM / HI / MID / LOW =
 BASS / VOCAL / INST / DRUMS, or the STEMS button on a side screen.

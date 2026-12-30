@@ -47,7 +47,7 @@ static int rzx_stem_filter(RzxMidiCb cb, HMIDIIN h, DWORD_PTR inst, DWORD_PTR p1
     int k = num == 0x04 ? 0 : num == 0x07 ? 1 : num == 0x0B ? 2 : num == 0x0F ? 3 : -1;
     if (k < 0) return 0;
     if (!fine) msb[deck][k] = (int)d2;
-    if (g_stems_on && (k || !g_stems3) && (g_shift[0] | g_shift[1] | g_shift[2] | g_shift[3])) {   /* either SHIFT, any channel */
+    if (g_stems_on && !g_opt[OPT_SHIFT_OFF] && (k || !g_stems3) && (g_shift[0] | g_shift[1] | g_shift[2] | g_shift[3])) {   /* either SHIFT, any channel */
         grabbed[deck][k] = 1;
         InterlockedExchange(&g_stem_moved[deck], (LONG)(GetTickCount() | 1));
         InterlockedExchange(&g_stem_ramp[deck][k], 0);
@@ -257,6 +257,8 @@ static void rzx_cfx_touch(int side, int want) {
     wants = want ? wants | 1 << side : wants & ~(1 << side);
     if (wants && !before) {
         if (g_cfx_panel && rzx_cfx_multi()) rzx_cfx_click(1);
+        int lit = 0;                            /* rekordbox sends no lamp: ask its button */
+        if (rzx_cfx_onoff(g_fx_reader, -1, &lit) && lit) return;
         for (k = 0; k < 6; k++)
             if (g_cfx[k]) return;
         if (ours) return;
@@ -306,6 +308,51 @@ static void rzx_view_lamps(void) {
     }
 }
 
+/* How many beats into its track the deck is, or -1 without a grid. */
+static double rzx_beat_at(const RzxDeck *d) {
+    if (!d->loaded || d->grid_n < 2) return -1;
+    double now = d->pos * 1000;
+    int lo = 0, hi = d->grid_n - 2;
+    while (lo < hi) {
+        int m = (lo + hi + 1) / 2;
+        if (rzx_be32(d->grid + 8 * (size_t)m + 4) <= now) lo = m;
+        else hi = m - 1;
+    }
+    double a = rzx_be32(d->grid + 8 * (size_t)lo + 4), b = rzx_be32(d->grid + 8 * (size_t)lo + 12);
+    return b > a ? lo + (now - a) / (b - a) : -1;
+}
+
+/* SAMPLER REPEAT: rekordbox has no control for it, so the sampler pad last used
+ * is pressed again every so many beats while the finger (or HOLD) is on. Timed
+ * to the deck's beat grid while it plays, otherwise to its tempo. */
+static void rzx_repeat_step(int side, int on, int deck) {
+    static const double LEN[8] = {1.0 / 128, 1.0 / 64, 1.0 / 32, 1.0 / 16, 1.0 / 8, 1.0 / 4, 1.0 / 2, 1};
+    static struct { int down, deck, pad, k; long long step; DWORD since, moved; double pos; } r[2];
+    if (!on) {
+        if (r[side].down) rzx_to_rekordbox(0x97 + r[side].deck, 0x30 + r[side].pad, 0);
+        r[side].down = 0;
+        r[side].since = 0;
+        return;
+    }
+    const RzxDeck *d = &g_decks[deck];
+    DWORD now = GetTickCount();
+    int k = g_xy_x[side] / 100;
+    k = k < 0 ? 0 : k > 7 ? 7 : k;
+    if (d->pos != r[side].pos) { r[side].pos = d->pos; r[side].moved = now; }
+    double beats = now - r[side].moved < 150 ? rzx_beat_at(d) : -1;
+    int fresh = !r[side].since || r[side].k != k;
+    if (fresh) { r[side].since = now | 1; r[side].k = k; }
+    if (beats < 0) beats = (now - r[side].since) * (d->bpm > 40 ? d->bpm : 120) / 60000.0;
+    long long step = (long long)floor(beats / LEN[k]);
+    if (!fresh && step == r[side].step) return;
+    r[side].step = step;
+    if (r[side].down) rzx_to_rekordbox(0x97 + r[side].deck, 0x30 + r[side].pad, 0);
+    r[side].deck = deck;
+    r[side].pad = (int)g_last_sample[deck];
+    r[side].down = 1;
+    rzx_to_rekordbox(0x97 + deck, 0x30 + r[side].pad, 0x7F);
+}
+
 /* Called from the deck loop, every few milliseconds, after the decks are read. */
 static void rzx_search_step(void) {
     static struct {
@@ -319,13 +366,56 @@ static void rzx_search_step(void) {
     rzx_pick_release_step();
     rzx_cfx_lamps();
     rzx_view_lamps();
+    static DWORD cfx_at;                 /* the CDJ middle screen's Color FX panel */
+    if (rzx_cfx_panel_on() && g_cfx_panel && GetTickCount() - cfx_at > 500) {
+        cfx_at = GetTickCount();
+        rzx_read_cfx(g_fx_reader);
+    }
+    static DWORD menu_at;                /* what the open setting screen highlights */
+    if (g_cfxmenu && g_cfx_panel && GetTickCount() - menu_at > 200) {
+        static const char *const NAME[6] = {"SPACE", "DUB ECHO", "CRUSH", "SWEEP", "PITCH", "FILTER"};
+        menu_at = GetTickCount();
+        rzx_read_cfx(g_fx_reader);
+        int on = 0;
+        char name[16] = "";
+        uintptr_t button = rzx_cfx_onoff(g_fx_reader, -1, &on);
+        if (button) rzx_str(g_fx_reader, rzx_q(g_fx_reader, button + 0x198), name, sizeof(name));
+        for (int k = 0; k < 6; k++)
+            if (!strcmp(name, NAME[k])) InterlockedExchange(&g_cfx_single, k + 1);
+    }
+    InterlockedExchange(&g_cfx_is_multi, g_cfx_panel && g_cfxm.nitem && rzx_cfx_multi());
     rzx_stem_ramps();
     LONG mode = InterlockedExchange(&g_cfx_mode, 0);
-    if (mode) {                  /* the same button again closes its screen */
-        InterlockedExchange(&g_cfxmenu, g_cfxmenu == mode ? 0 : mode);
+    if (mode) {          /* one press opens its menu, or two quick ones (a setting); one more closes it */
+        static LONG before;
+        static DWORD before_at;
+        DWORD now = GetTickCount();
+        int open = !g_opt[OPT_CFX_TWICE] ? g_cfxmenu != mode : !g_cfxmenu && mode == before && now - before_at < 500;
+        InterlockedExchange(&g_cfxmenu, open ? mode : 0);
         InterlockedExchange(&g_cfxpick, 0);
+        before = mode;
+        before_at = now;
     }
     if (mode) rzx_cfx_click(mode == 1 ? 1 : 0);          /* "." is single, "..." multi */
+    /* with the mode there, switch its effects on, so the knobs do something */
+    static DWORD enable_at;
+    static LONG asked;
+    if (mode) { asked = mode; enable_at = (GetTickCount() + 300) | 1; }
+    if (enable_at && (LONG)(GetTickCount() - enable_at) >= 0) { enable_at = 0; rzx_post(18, asked != 1); }
+    /* A Single effect picked on a screen: what its button would send, the same
+     * to the controller so that its button flashes, then make sure it is on. */
+    static DWORD pick_at;
+    LONG want = InterlockedExchange(&g_cfx_want, 0);
+    if (want) {
+        for (int k = 0; g_midi_out && k < 6; k++)
+            midiOutShortMsg(g_midi_out, 0x96 | RZX_CFX_NOTE[k] << 8 | (k == want - 1 ? 0x7F : 0) << 16);
+        rzx_press(0x96, RZX_CFX_NOTE[want - 1]);
+        pick_at = (GetTickCount() + 400) | 1;
+    }
+    if (pick_at && (LONG)(GetTickCount() - pick_at) >= 0) {
+        pick_at = 0;
+        if (!rzx_cfx_multi()) rzx_post(18, 0);
+    }
     if (g_send_out != g_send_in && GetTickCount() - sent_at >= 25) {   /* tapped commands */
         DWORD msg = g_send[g_send_out++ & 255];
         sent_at = GetTickCount();
@@ -335,7 +425,7 @@ static void rzx_search_step(void) {
     static int enabled = -1;
     static DWORD checked;
     if (enabled < 0 || GetTickCount() - checked > 2000) {
-        int now = rzx_setting("needle_search", 1) != 0;
+        int now = rzx_setting("needle_search", 1) != 0 && !g_opt[OPT_NEEDLE_OFF];
         if (now != (enabled > 0)) rzx_log("touch search: %s", now ? "on" : "off");
         enabled = now;
         checked = GetTickCount();
@@ -378,10 +468,33 @@ static void rzx_search_step(void) {
         }
         rzx_cfx_touch(side, g_rb_midi_cb && (xy || (keep && was[side])));
         if (!xy) g_xy_on[side] = 0;
+        int repeating = g_rb_midi_cb && ((xy && g_sview[side] == 4) || (keep && was[side] && !was_combo[side]));
+        if (xy && g_sview[side] == 4) g_xy_x[side] = x;          /* the length under the finger, at once */
+        rzx_repeat_step(side, repeating, xy ? deck : was[side] - 1);
         /* stem bars follow the finger, from the bar it landed on */
         static int bar[2];                              /* HI, MID, LOW = 1..3; -1 elsewhere */
         if (!down) bar[side] = 0;
-        else if (ui_stems_deck(side) >= 0 && y < 272) {
+        else if (ui_stems_deck(side) >= 0 && RZX_CDJ_THEME && g_sview[side] == 0) {
+            int sd = ui_stems_deck(side), w;
+            if (!bar[side]) {
+                bar[side] = -1;
+                for (int k = 1; y >= 244 && y < 296 && k < 4; k++) {
+                    int x0 = cdj_stem_at(k, &w);
+                    if (x >= x0 + 54 && x < x0 + w + 4) bar[side] = k;
+                }
+            }
+            if (bar[side] > 0 && g_rb_midi_cb) {
+                static DWORD at[2];
+                int x0 = cdj_stem_at(bar[side], &w), v = (x - x0 - 58) * 8192 / (w - 66);
+                v = v < 0 ? 0 : v > 8192 ? 8192 : v;
+                if (v != g_stem_level[sd][bar[side]] && GetTickCount() - at[side] >= 30) {
+                    at[side] = GetTickCount();
+                    InterlockedExchange(&g_stem_ramp[sd][bar[side]], 0);
+                    rzx_stem_set(sd, bar[side], v);
+                }
+                continue;
+            }
+        } else if (ui_stems_deck(side) >= 0 && y < 272) {
             int sd = ui_stems_deck(side);
             if (!bar[side]) {
                 int k = y >= 44 ? (y - 44) / 56 : 0;
@@ -451,10 +564,17 @@ static void rzx_search_step(void) {
             s[side].value = -1;
             int top = dual ? (y < 240 ? 28 : 262) : 278;
             s[side].zone = !g_fxlist[side] && y >= top + 70 && y < top + 190 && x >= 98 && x < 716 ? 2 : 3;   /* overview, other */
+            int cdj = RZX_CDJ_THEME && (g_sview[side] == 0 || (g_sview[side] == 1 && !dual));
+            if (RZX_CDJ_THEME && dual) {   /* mirrored halves */
+                int over = y < 240 ? 62 : 368, wave = y < 240 ? 118 : 242;
+                s[side].zone = y >= over && y < over + 50 && x >= 84 && x < 716 ? 2 : y >= wave && y < wave + 120 ? 3 : 4;
+            }
+            if (cdj) s[side].zone = !g_fxlist[side] && y >= 370 && x >= 84 && x < 716 ? 2 : g_sview[side] == 0 && y >= 92 + (g_opt[OPT_PHASE] != 2) * 26 && y < (g_menu[side] || ui_stems_deck(side) >= 0 ? 240 : 296) ? 3 : 4;
             rzx_log("needle search: finger on screen %d at %d,%d", screen, x, y);
         }
         double target;
-        if (s[side].zone == 2) target = (x - 98) / 612.0 * length;
+        if (s[side].zone == 2 && RZX_CDJ_THEME && (g_sview[side] == 0 || g_sview[side] == 1)) target = (x - 84) / 632.0 * length;
+        else if (s[side].zone == 2) target = (x - 98) / 612.0 * length;
         else if (s[side].zone == 3 && (s[side].held || abs(x - (int)s[side].x0) > 6))
             target = s[side].start - (x - s[side].x0) * RZX_ZOOM[g_zoom] / 150.0;      /* drag the waveform */
         else continue;

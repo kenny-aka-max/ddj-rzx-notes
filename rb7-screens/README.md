@@ -11,6 +11,23 @@ screens is drawn by this code; it contains no Pioneer or rekordbox files or code
 
 ## Screenshots
 
+### New in v2.3
+Captured with real tracks, except the settings and effect menus (made-up data).
+
+| | |
+|---|---|
+| ![CDJ-3000 theme, 2 decks](../docs/images/rb7-v23-cdj-middle-2deck.jpg) | ![CDJ-3000 theme, side screen](../docs/images/rb7-v23-cdj-side-left.jpg) |
+| CDJ-3000 theme, 2 decks | CDJ-3000 theme, side screen |
+| ![4 decks](../docs/images/rb7-v23-cdj-middle-4deck.jpg) | ![4 decks, vertical](../docs/images/rb7-v23-cdj-middle-vertical-4deck.jpg) |
+| 4 decks | 4 decks, vertical |
+| ![RZX theme](../docs/images/rb7-v23-rzx-middle.jpg) | ![RZX theme, pads](../docs/images/rb7-v23-rzx-side-pads.jpg) |
+| RZX theme | RZX theme, pads |
+| ![Track list with artwork and stars](../docs/images/rb7-v23-browse.jpg) | ![Settings](../docs/images/rb7-v23-settings.jpg) |
+| Track list with artwork and stars | Settings |
+| ![Sound Color FX menu](../docs/images/rb7-v23-color-fx-menu.jpg) | ![2 decks, vertical](../docs/images/rb7-v23-cdj-middle-vertical.jpg) |
+| Sound Color FX menu | 2 decks, vertical |
+
+### Earlier
 Drawn by this code with made-up tracks.
 
 | | |
@@ -25,6 +42,9 @@ Drawn by this code with made-up tracks.
 | Stems, 4-stem setting | Stems, 3-stem setting |
 
 ## What you get
+- Two themes: the RZX look (default) and a CDJ-3000 style one, dark or light.
+- Settings on the screen (the gear on the middle screen): theme, song title,
+  beat phase, pad colours, time and key display, track list stars and more.
 - Middle screen: scrolling waveforms for 2 or 4 decks, horizontal or vertical,
   with SYNC/MASTER; track browser with artist, BPM, key, genre, album, rating, comment, and the
   folder path at the top.
@@ -45,7 +65,8 @@ Download the zip from Releases, unzip, then:
 - **Another version:** see [docs/REMAPPING.md](docs/REMAPPING.md) or the
   `README.txt` in the zip.
 
-Remove with `install.bat`, `U`. A rekordbox update installs into a new folder,
+Updating: remove, then install. Remove with `install.bat`, `U`; your `rzx.ini`
+is kept. A rekordbox update installs into a new folder,
 so it starts clean.
 
 ## Browsing
@@ -87,6 +108,7 @@ Close the emulator before using the real controller.
 ## Status
 | | |
 |---|---|
+| New in v2.3 | used on a real controller with rekordbox 7.3.0 during development; the menu highlight and the small waveform position were changed last and not tried on it. Not tried on 7.2.20 |
 | 7.3.0 | data checked against rekordbox's window; confirmed working on real hardware (see below) |
 | New in v2.2.1 | the folder path, the picture changes and the speed-ups were tried on real hardware during development (rekordbox 7.3.0, a processor with AVX2). Not tried on 7.2.20, on a processor without AVX2, or with `avx2=0` on a controller |
 | v2.2 features | stems (4 and 3), the stem screens, the track list and browsing were tried on real hardware (7.3.0) |
@@ -119,8 +141,8 @@ Close the emulator before using the real controller.
       handshake=1        0 = leave the controller's MIDI output to rekordbox
       (name=hex lines)   addresses for a version that is not built in
 - The installer adds lines to rekordbox's `MidiMappings\DDJ-RZX.midi.csv`
-  (needle search, effect selection and stems) and keeps the original as `.bak`;
-  uninstalling puts it back.
+  (needle search, effect selection, stems, beat loop and key shift) and keeps the
+  original as `.bak`; uninstalling puts it back.
 - Picking a Beat FX for slots 2 and 3, and the SINGLE/MULTI buttons, have no
   MIDI control, so the DLL calls rekordbox's own code for them. It looks for
   that code by pattern at start-up; if it is not found, the effect picker steps

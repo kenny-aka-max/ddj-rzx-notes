@@ -11,6 +11,7 @@
 #ifndef RZX_MIDI_H
 #define RZX_MIDI_H
 
+#include "rzx_opt.h"
 #include <windows.h>
 #include <mmsystem.h>
 #include <stdint.h>
@@ -121,6 +122,7 @@ static HMIDIOUT volatile g_midi_out = NULL;     /* rekordbox's own handle, share
 static volatile LONG g_side_deck[2] = { 0, 1 };
 static volatile LONG g_flip_remain[4];   /* time display toggled by a tap or button */
 static volatile LONG g_flip_cue[4];      /* auto cue, the same way */
+static volatile LONG g_flip_mt[4];       /* master tempo, the same way */
 static volatile LONG g_vinyl[4];         /* 0 = not told yet, 1 = vinyl mode, 2 = off */
 static volatile LONG g_pads[4];          /* pad mode per deck, 0 = hot cue, in note order */
 static volatile LONG g_view;             /* middle screen: bit 0 = four decks, bit 1 = vertical */
@@ -137,6 +139,7 @@ static volatile LONG g_knob_color[4] = {8192, 8192, 8192, 8192}, g_knob_depth[2]
 static volatile LONG g_release_used[2];  /* the RELEASE FX lever was just used */
 static volatile LONG g_cfx_mode;         /* SOUND COLOR FX: 1 = SINGLE pressed, 2 = MULTI */
 static volatile LONG g_cfxmenu;          /* SOUND COLOR FX SETTING on the middle screen: 1 single, 2 multi */
+static volatile LONG g_cfx_want;         /* a Single effect tapped on a screen: its number + 1 */
 static volatile LONG g_cfxpick;          /* its effect list is open for this channel strip + 1 */
 static volatile LONG g_releaselist[2];   /* RELEASE FX list open, like g_fxlist but for it */
 static volatile LONG g_pick_release, g_pick_release_want, g_pick_release_left;
@@ -178,6 +181,7 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
             if ((status & 0xF0) == 0x90 && vel) {
                 InterlockedOr(&g_pad_held[deck], 1 << k);
                 InterlockedExchange(&g_pad_at[deck][k], (LONG)(GetTickCount() | 1));
+                if ((note >> 4) == 3 || (note >> 4) == 7) InterlockedExchange(&g_last_sample[deck], k);   /* sampler */
             } else InterlockedAnd(&g_pad_held[deck], ~(1 << k));
         }
         /* browse knob turn (B6 40) or push (96 41) */
@@ -205,7 +209,11 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
         if (status >= 0x90 && status <= 0x93 && vel) {
             static const unsigned char MODE[8] = { 0x1B, 0x1E, 0x20, 0x22, 0x69, 0x6B, 0x6D, 0x6F };
             for (int m = 0; m < 8; m++)
-                if (note == MODE[m]) { InterlockedExchange(&g_pads[status & 3], m); InterlockedExchange(&g_sview[status & 1], 0);
+                if (note == MODE[m]) {
+                                      /* CDJ theme: the same button again hides the menu */
+                                      if (g_menu[status & 1] == 1 && g_pads[status & 3] == m) InterlockedExchange(&g_menu[status & 1], 0);
+                                      else if (!g_opt[OPT_MENU_OFF]) InterlockedExchange(&g_menu[status & 1], 1);
+                                      InterlockedExchange(&g_pads[status & 3], m); InterlockedExchange(&g_sview[status & 1], 0);
                                       InterlockedExchange(&g_stem_open[status & 1], 0); }
             /* the buttons around the side screens (DDJ-RZX.midi.csv) */
             int side = status & 1;
@@ -214,7 +222,10 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
                 if (g_sview[side] == 1) InterlockedExchange(&g_info2[side], !g_info2[side]);
                 InterlockedExchange(&g_sview[side], 1);
             }
-            if (note == 0x53) InterlockedExchange(&g_sview[side], 2);
+            if (note == 0x53) {                            /* MEMORY: the CDJ theme has it as a menu row */
+                if (RZX_CDJ_THEME) { InterlockedExchange(&g_menu[side], g_menu[side] == 2 ? 0 : 2); InterlockedExchange(&g_sview[side], 0); }
+                else InterlockedExchange(&g_sview[side], 2);
+            }
             if (note == 0x77 || note == 0x78) {
                 LONG target = note - 0x74;
                 DWORD now = GetTickCount();
@@ -232,8 +243,12 @@ static void rzx_midi_short(DWORD_PTR dwParam1) {
             }
         }
         /* TIME MODE, one channel per deck. rekordbox may save the change late. */
-        if (status >= 0x90 && status <= 0x93 && note == 0x76 && vel)
+        if (status >= 0x90 && status <= 0x93 && note == 0x76 && vel && g_opt[OPT_TIME])
+            InterlockedExchange(&g_opt[OPT_TIME], g_opt[OPT_TIME] == 1 ? 2 : 1);
+        else if (status >= 0x90 && status <= 0x93 && note == 0x76 && vel)
             InterlockedExchange(&g_flip_remain[status & 3], !g_flip_remain[status & 3]);
+        if (status >= 0x90 && status <= 0x93 && note == 0x1A && vel)    /* MASTER TEMPO */
+            InterlockedExchange(&g_flip_mt[status & 3], !g_flip_mt[status & 3]);
         /* AUTO CUE is TIME MODE held */
         if (status >= 0x90 && status <= 0x93 && note == 0x5D && vel)
             InterlockedExchange(&g_flip_cue[status & 3], !g_flip_cue[status & 3]);

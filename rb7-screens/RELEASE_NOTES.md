@@ -79,3 +79,12 @@ for each one, sent while the next is drawn, not re-sent at full rate when
 unchanged, and compressed with AVX2 where the processor has it. New optional
 `rzx.ini` settings: `quality`, `sharp_colour`, `resend_ms`, `avx2`. The middle
 screen can still drop below 60fps when its picture is busy.
+
+## v2.3
+
+- CDJ-3000 style theme (dark or light); settings on the middle screen.
+- Track artwork and star ratings, track overviews, beat phase with bars count,
+  reworked 2-deck, 4-deck and vertical layouts, boot screen.
+- Sound Color FX: SINGLE and MULTI switch the effect on; picking a Single effect
+  now selects it (it used to sound like Filter); the menus highlight the choice.
+- Uninstalling keeps `rzx.ini`.

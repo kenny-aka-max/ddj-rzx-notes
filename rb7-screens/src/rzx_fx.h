@@ -134,6 +134,35 @@ static uintptr_t rzx_cfx_button(HANDLE p, uintptr_t panel, int which) {
     return fn && rzx_rd(p, fn, got, 6) && !memcmp(got, HANDLER, 6) ? button : 0;
 }
 
+/* The button that carries an effect's name and switches it on: one per Multi
+ * strip, and one in the Single bar (strip -1). It takes clicks as the mode
+ * buttons do; juce keeps its on state in the byte at +0x231. */
+static uintptr_t rzx_cfx_onoff(HANDLE p, int strip, int *on) {
+    static const uint8_t HANDLER[6] = {0x81, 0xFA, 0x99, 0x4F, 0x3F, 0x2F};
+    uintptr_t panel = g_cfx_panel, owner, button, fn;
+    uint8_t got[6], state = 0;
+    if (!panel || !p) return 0;
+    if (strip < 0) {
+        uintptr_t single = rzx_q(p, panel + 0x148);
+        owner = single ? rzx_q(p, single + 0x118) : 0;
+    } else {
+        uintptr_t multi = rzx_q(p, panel + 0x140);
+        owner = multi ? rzx_q(p, multi + 0x108 + 8 * strip) : 0;
+    }
+    button = owner ? rzx_q(p, owner + 0x118) : 0;
+    if (strip < 0 && owner) {   /* the Single bar has two; only the one on show counts */
+        uint8_t shown = 0;
+        if (!button || !rzx_rd(p, button + 0xE8, &shown, 1) || !(shown & 2)) {
+            button = rzx_q(p, owner + 0x148);
+            if (!button || !rzx_rd(p, button + 0xE8, &shown, 1) || !(shown & 2)) return 0;
+        }
+    }
+    fn = button ? rzx_q(p, rzx_q(p, button) + 8 * RZX_CLICK_SLOT) : 0;
+    if (!fn || !rzx_rd(p, fn, got, 6) || memcmp(got, HANDLER, 6) || !rzx_rd(p, button + 0x231, &state, 1) || state > 1) return 0;
+    *on = state;
+    return button;
+}
+
 /* there is a panel per unit; +0x1A8 is the unit number */
 static int rzx_is_release(HANDLE p, uintptr_t base, uintptr_t o, int u) {
     uint32_t unit = 0;
@@ -233,6 +262,7 @@ static uintptr_t g_rb_base;
  * count at +0x164), and the shown text in the label at +0x1D8. */
 static struct { int nitem, cur[6]; char item[16][16]; } g_cfxm;
 static const int RZX_CFX_AT[6] = {5, 2, 4, 3, 1, 0};
+static volatile LONG g_cfx_single;       /* the effect on the Single bar: its number + 1 */
 
 static uintptr_t rzx_cfx_box(HANDLE p, int strip) {
     uintptr_t multi = g_cfx_panel ? rzx_q(p, g_cfx_panel + 0x140) : 0;
@@ -284,6 +314,20 @@ static LRESULT CALLBACK rzx_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             typedef void (*Click)(void *, int);
             ((Click)rzx_q(g_fx_reader, rzx_q(g_fx_reader, button) + 8 * RZX_CLICK_SLOT))((void *)button, 0x2F3F4F99);
             rzx_log("color fx mode button %d clicked", (int)l);
+        }
+        return 0;
+    }
+    if (m == g_set_msg && w == 18) {          /* switch on what is off: 0 = Single's, 1 = the strips */
+        if (!g_cfx_panel || rzx_q(g_fx_reader, g_cfx_panel) != g_rb_base + g_prof.vt_cfx) return 0;
+        int first = l ? 0 : -1, last = l ? 5 : -1;
+        for (int strip = first; strip <= last; strip++) {
+            int on = 0;
+            uintptr_t button = rzx_cfx_onoff(g_fx_reader, strip, &on);
+            if (button && !on) {
+                typedef void (*Click)(void *, int);
+                ((Click)rzx_q(g_fx_reader, rzx_q(g_fx_reader, button) + 8 * RZX_CLICK_SLOT))((void *)button, 0x2F3F4F99);
+            }
+            rzx_log("color fx strip %d: %s", strip, !button ? "button not found" : on ? "was on" : "switched on");
         }
         return 0;
     }
