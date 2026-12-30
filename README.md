@@ -19,7 +19,7 @@ XDJ-RX.
 
 rekordbox 7 does not drive this controller's three screens.
 [`rb7-screens/`](rb7-screens/) does, from one small DLL placed beside
-`rekordbox.exe`. Current version: **v2.3**, tested and working on a real
+`rekordbox.exe`. Current version: **v2.3.1**, tested and working on a real
 DDJ-RZX with rekordbox 7.3.0.
 
 **[Download the latest release](../../releases/latest)** ·
@@ -33,6 +33,8 @@ DDJ-RZX with rekordbox 7.3.0.
 <img src="docs/images/rb7-v23-browse.jpg" alt="Track list with artwork and star ratings" width="49%">
 <img src="docs/images/rb7-v23-rzx-side-pads.jpg" alt="RZX theme, pads" width="49%">
 <img src="docs/images/rb7-v23-settings.jpg" alt="On-screen settings" width="49%">
+<img src="docs/images/rb7-v231-phrases-cdj.jpg" alt="Phrase analysis, CDJ-3000 theme" width="49%">
+<img src="docs/images/rb7-v231-phrases-rzx.jpg" alt="Phrase analysis, RZX theme" width="49%">
 </p>
 
 **What it does**
@@ -40,6 +42,8 @@ DDJ-RZX with rekordbox 7.3.0.
 - **Two themes:** the RZX look (default) or a CDJ-3000 style one, dark or light.
 - **Waveforms:** 2 or 4 decks, horizontal or vertical, with beat phase, bars
   count, SYNC and MASTER, artwork and track overviews.
+- **Phrase analysis:** intro, verse, chorus and the rest under the side screens'
+  small waveforms; can be switched off.
 - **Browser:** tracks with artwork, artist, BPM, key and star ratings; folders,
   playlists and Collection columns.
 - **Side screens:** hot and memory cues, Pad FX, sampler names, beat jump,
@@ -170,7 +174,7 @@ confidence.
 
 ## Status
 
-The rekordbox 7 screens are released and working (v2.3). The hardware research
+The rekordbox 7 screens are released and working (v2.3.1). The hardware research
 is a work in progress: Sections may be incomplete or get corrected as
 testing continues. Contributions / corrections from anyone else
 reverse-engineering this or sibling hardware (XDJ-RX, CDJ-3000, etc.)

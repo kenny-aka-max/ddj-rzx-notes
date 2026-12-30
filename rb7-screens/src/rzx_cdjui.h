@@ -253,7 +253,7 @@ static void cdj_player(int i) {
     ui_text(760, 422, 10, W_SEMI, ST_GREY, AT_CENTER, 60, "KEY");
     ui_text(760, 446, 22, W_SEMI, UI_WHITE, AT_CENTER, 70, ui_key(d));
 
-    ui_overview(d, 84, 386, 632, 58);
+    ui_overview_phrases(d, 84, 386, 632, 61);
     if (d->loaded && length > 0) {
         for (int k = 0; k < 8; k++) {
             if (d->hot[k] < 0) continue;
@@ -408,7 +408,7 @@ static void cdj_half(int i, int low) {
     char loop[24];
     snprintf(loop, sizeof(loop), "LOOP %s", s);
     ui_button(724, over + 27, 68, 20, loop, 10, d->loop ? 0x000000 : UI_WHITE, ST_EDGE, d->loop ? ST_ORANGE : ST_FILL);
-    ui_overview(d, 84, over + 4, 632, 46);
+    ui_overview_phrases(d, 84, over + 4, 632, 48);
     for (int k = 0; d->loaded && length > 0 && k < 8; k++) {
         if (d->hot[k] < 0) continue;
         int x = 84 + (int)(d->hot[k] / 1000.0 / length * 632);
@@ -764,14 +764,15 @@ static const SetRow SET_SYSTEM[] = {
     {OPT_SHIFT_OFF, "SHIFT + EQ knobs control stems", {"ON", "OFF"}},
     {OPT_END, "End of track warning", {"30 s", "15 s", "60 s", "OFF"}},
     {OPT_LOG, "Log file", {"ON", "OFF"}},
-    {OPT_CFX_TWICE, "SINGLE / MULTI menu opens on", {"ONE PRESS", "TWO PRESSES"}} };
+    {OPT_CFX_TWICE, "SINGLE / MULTI menu opens on", {"ONE PRESS", "TWO PRESSES"}},
+    {OPT_PHRASE_OFF, "Phrase analysis on side screens", {"ON", "OFF"}} };
 
 static const char *const SET_TABS[5] = {"DISPLAY", "MIDDLE", "TOP BAR", "COLOURS", "SYSTEM"};
 
 /* the rows of the open page, or NULL for TOP BAR and COLOURS */
 static const SetRow *ui_set_rows(int *n) {
     int tab = g_settings_tab;
-    *n = tab == 0 ? 10 : 7;
+    *n = tab == 0 ? 10 : tab == 4 ? 8 : 7;
     return tab == 0 ? (RZX_CDJ_THEME ? SET_DISPLAY : SET_DISPLAY_RZX) : tab == 1 ? (RZX_CDJ_THEME ? SET_MIDDLE : SET_MIDDLE_RZX)
                     : tab == 4 ? SET_SYSTEM : NULL;
 }

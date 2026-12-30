@@ -88,3 +88,8 @@ screen can still drop below 60fps when its picture is busy.
 - Sound Color FX: SINGLE and MULTI switch the effect on; picking a Single effect
   now selects it (it used to sound like Filter); the menus highlight the choice.
 - Uninstalling keeps `rzx.ini`.
+
+## v2.3.1
+
+- Phrase analysis strip under the small waveform on the side screens, both themes; on/off on the SYSTEM settings page.
+- RZX theme: taller small waveforms.

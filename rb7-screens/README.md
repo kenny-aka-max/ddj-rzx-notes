@@ -11,6 +11,16 @@ screens is drawn by this code; it contains no Pioneer or rekordbox files or code
 
 ## Screenshots
 
+### New in v2.3.1
+Phrase analysis under the small waveform, captured with a real track.
+
+| | |
+|---|---|
+| ![Phrases, CDJ-3000 theme](../docs/images/rb7-v231-phrases-cdj.jpg) | ![Phrases, RZX theme](../docs/images/rb7-v231-phrases-rzx.jpg) |
+| CDJ-3000 theme | RZX theme |
+| ![Phrase analysis setting](../docs/images/rb7-v231-phrase-setting.jpg) | |
+| Settings, SYSTEM page | |
+
 ### New in v2.3
 Captured with real tracks, except the settings and effect menus (made-up data).
 
@@ -108,6 +118,7 @@ Close the emulator before using the real controller.
 ## Status
 | | |
 |---|---|
+| New in v2.3.1 | phrase analysis strip and taller RZX small waveforms: working |
 | New in v2.3 | tested and working on real hardware (rekordbox 7.3.0). Not tried on 7.2.20 |
 | 7.3.0 | data checked against rekordbox's window; confirmed working on real hardware (see below) |
 | New in v2.2.1 | the folder path, the picture changes and the speed-ups were tried on real hardware during development (rekordbox 7.3.0, a processor with AVX2). Not tried on 7.2.20, on a processor without AVX2, or with `avx2=0` on a controller |

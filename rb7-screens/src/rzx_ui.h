@@ -426,6 +426,48 @@ static void ui_overview(const RzxDeck *d, int x0, int y, int width, int tall) {
     rzx_rect(x0 + (head > width - 2 ? width - 2 : head), y, 2, tall, UI_RED);
 }
 
+/* a phrase's name and colour; the kinds mean different things in each mood */
+static const char *ui_phrase(int mood, int kind, uint32_t *c) {
+    static const char *const MID[11] = {"", "INTRO", "VERSE 1", "VERSE 2", "VERSE 3", "VERSE 4", "VERSE 5",
+                                        "VERSE 6", "BRIDGE", "CHORUS", "OUTRO"};
+    int what = 0;                     /* 1 intro 2 up 3 down 4 verse 5 bridge 6 chorus 7 outro */
+    const char *name = "";
+    if (mood == 1) {
+        what = kind == 1 ? 1 : kind == 2 ? 2 : kind == 3 ? 3 : kind == 5 ? 6 : kind == 6 ? 7 : 0;
+        static const char *const HIGH[8] = {"", "INTRO", "UP", "DOWN", "", "", "CHORUS", "OUTRO"};
+        name = HIGH[what];
+    } else if (kind >= 1 && kind <= 10) {
+        what = kind == 1 ? 1 : kind < 8 ? 4 : kind == 8 ? 5 : kind == 9 ? 6 : 7;
+        name = mood == 3 && what == 4 ? (kind < 5 ? "VERSE 1" : "VERSE 2") : MID[kind];
+    }
+    static const uint32_t RGB[8] = {0x55585E, 0xC8434B, 0x8A55C8, 0x9A6B3F, 0x3C6FC0, 0xA8922C, 0x2E9A52, 0x5C7C8C};
+    *c = RGB[what];
+    return name;
+}
+
+/* The overview, with the track's phrases in a strip along its foot when it has
+ * been phrase analysed. */
+static void ui_overview_phrases(const RzxDeck *d, int x0, int y, int width, int tall) {
+    double length = d->wave_n / 150.0;
+    if (!d->loaded || length <= 0 || !d->phrase_n || g_opt[OPT_PHRASE_OFF]) { ui_overview(d, x0, y, width, tall); return; }
+    ui_overview(d, x0, y, width, tall - 13);
+    for (int k = 0; k < d->phrase_n; k++) {
+        double from = d->phrase[k].at;
+        while (k + 1 < d->phrase_n && d->phrase[k + 1].kind == d->phrase[k].kind) k++;   /* one block */
+        double to = k + 1 < d->phrase_n ? d->phrase[k + 1].at : d->phrase_end;
+        int a = (int)(from / 1000 / length * width), b = (int)(to / 1000 / length * width);
+        if (b > width) b = width;
+        if (b - a < 2) continue;
+        uint32_t c;
+        const char *name = ui_phrase(d->mood, d->phrase[k].kind, &c);
+        int past = d->pos * 1000 >= to, now = !past && d->pos * 1000 >= from;
+        rzx_rect(x0 + a, y + tall - 12, b - a - 1, 12, past ? (c >> 1 & 0x7F7F7F) : c);
+        if (now) ui_box(x0 + a, y + tall - 12, b - a - 1, 12, UI_WHITE);
+        if (b - a >= 20 && ui_width(8, W_BOLD, name) <= b - a - 2)
+            ui_text(x0 + (a + b) / 2, y + tall - 3, 8, W_BOLD, past ? 0xA0A0A0 : UI_WHITE, AT_CENTER, b - a - 1, name);
+    }
+}
+
 /* A marker at each hot cue, pointing up at the overview from below. */
 static void ui_arrows(const RzxDeck *d, int x0, int y, int width) {
     double length = d->wave_n / 150.0;
@@ -591,13 +633,13 @@ static void ui_track_area_ex(int i, int y0, int art) {
         for (int r = 0; r < 15; r++) rzx_rect(78 + r * 10 / 15, t + r, 1, 1, ST_GREY);
         ui_text(42, t + 12, 10, W_SEMI, UI_WHITE, AT_CENTER, 68, LABEL[k]);
     }
-    ui_overview(d, 98, y + 80, 612, 56);
+    ui_overview_phrases(d, 98, y + 80, 612, 72);
     double length = d->wave_n / 150.0;
     for (int m = 0; d->loaded && length > 0 && m < d->mem_n; m++) {
         int x = 98 + (int)(d->mem[m] / 1000.0 / length * 612);
         for (int r = 0; r < 8; r++) rzx_rect(x - 5 + r * 2 / 3, y + 71 + r, 11 - r * 4 / 3, 1, ST_RED);
     }
-    ui_arrows(d, 98, y + 138, 612);
+    ui_arrows(d, 98, y + 154, 612);
     ui_text(8, y + 180, 11, W_SEMI, d->quantize ? ST_RED : ST_GREY, AT_LEFT, 120, "QUANTIZE");
     ui_box(138, y + 166, 572, 20, ST_EDGE);
     ui_text(424, y + 180, 10, W_SEMI, ST_GREY, AT_CENTER, 200, "NEEDLE SEARCH");

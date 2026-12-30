@@ -22,6 +22,9 @@ typedef struct {
     int wave_n;
     uint8_t *grid;        /* PQTZ entries: u16 beat, u16 bpm*100, u32 ms (big-endian) */
     int grid_n;
+    struct { float at; uint8_t kind; } phrase[64];   /* phrase analysis: start ms, PSSI kind */
+    int phrase_n, mood;               /* mood 1 high, 2 mid, 3 low */
+    float phrase_end;                 /* ms */
     char key[16];
     char album[128], genre[64], comment[128];
     int rating;
@@ -174,6 +177,50 @@ static uint8_t *rzx_load_grid(const char *path, int *count) {
     }
     fclose(f);
     return grid;
+}
+
+/* Phrase analysis (PSSI in ANLZ0000.EXT), its beat numbers turned into times
+ * with the beat grid. Tracks without it have no phrases. */
+static void rzx_load_phrases(RzxDeck *d, const char *dat_path) {
+    static const uint8_t MASK[19] = {0xCB, 0xE1, 0xEE, 0xFA, 0xE5, 0xEE, 0xAD, 0xEE, 0xE9, 0xD2,
+                                     0xE9, 0xEB, 0xE1, 0xE9, 0xF3, 0xE8, 0xE9, 0xF4, 0xE1};
+    char path[520];
+    d->phrase_n = 0;
+    snprintf(path, sizeof(path), "%s", dat_path);
+    char *dot = strrchr(path, '.');
+    if (!dot || strlen(dot) != 4 || d->grid_n < 1) return;
+    memcpy(dot, ".EXT", 4);
+    wchar_t wide[520];
+    if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 520)) return;
+    FILE *f = _wfopen(wide, L"rb");
+    if (!f) return;
+    uint8_t h[12], tag[32 + 24 * 64];
+    if (fread(h, 1, 12, f) == 12 && memcmp(h, "PMAI", 4) == 0) {
+        long at = (long)rzx_be32(h + 4);
+        while (!fseek(f, at, SEEK_SET) && fread(h, 1, 12, f) == 12) {
+            uint32_t size = rzx_be32(h + 8);
+            if (size < 12) break;
+            if (memcmp(h, "PSSI", 4) != 0) { at += (long)size; continue; }
+            size_t got = size < sizeof(tag) ? size : sizeof(tag);
+            if (fseek(f, at, SEEK_SET) || fread(tag, 1, got, f) != got || got < 32 || rzx_be32(tag + 12) != 24) break;
+            int n = tag[16] << 8 | tag[17];
+            if ((tag[18] << 8 | tag[19]) > 20)          /* masked, as in files on USB sticks */
+                for (size_t i = 18; i < got; i++) tag[i] ^= (uint8_t)(MASK[(i - 18) % 19] + n);
+            d->mood = tag[18] << 8 | tag[19];
+            int end = tag[26] << 8 | tag[27];
+            for (int k = 0; k < n && k < 64 && 32 + 24 * (size_t)(k + 1) <= got; k++) {
+                const uint8_t *e = tag + 32 + 24 * k;
+                int beat = e[2] << 8 | e[3];
+                if (beat < 1 || beat > d->grid_n) break;
+                d->phrase[d->phrase_n].at = (float)rzx_be32(d->grid + 8 * (size_t)(beat - 1) + 4);
+                d->phrase[d->phrase_n++].kind = e[5];
+            }
+            if (end < 1 || end > d->grid_n) end = d->grid_n;
+            d->phrase_end = (float)rzx_be32(d->grid + 8 * (size_t)(end - 1) + 4);
+            break;
+        }
+    }
+    fclose(f);
 }
 
 /* The audio engine's four cue objects sit in no fixed pointer chain, so they are
@@ -391,6 +438,7 @@ static int rzx_read_decks(HANDLE p, uintptr_t base) {
             d->wave = rzx_load_wave(path, &d->wave_n);
             free(d->grid);
             d->grid = rzx_load_grid(path, &d->grid_n);
+            rzx_load_phrases(d, path);
             snprintf(d->path, sizeof(d->path), "%s", path);
             g_browse_at = 0;            /* a track was loaded: back to the decks */
             g_rows_wanted = 1;          /* and read its cues again */
