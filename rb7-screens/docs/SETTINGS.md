@@ -59,6 +59,50 @@ Tap the gear on the middle screen. Changes are saved. The default is listed firs
 | Time shown (all decks) | REKORDBOX (as rekordbox has it), REMAIN, ELAPSED |
 | Key shown as | REKORDBOX, musical (Em), Camelot (9A) |
 
+#### What they look like
+
+Captured with a real track; the hot cues and their names are examples. "Open pad mode menu when used" changes only when a menu appears.
+
+**Theme, middle screen**
+
+![Theme, middle screen](../../docs/images/settings/set-theme_middle.jpg)
+
+**Theme, side screen**
+
+![Theme, side screen](../../docs/images/settings/set-theme_side.jpg)
+
+**Appearance**
+
+![Appearance](../../docs/images/settings/set-appearance.jpg)
+
+**Song title shows**
+
+![Song title shows](../../docs/images/settings/set-title.jpg)
+
+**Beat phase**
+
+![Beat phase](../../docs/images/settings/set-phase.jpg)
+
+**Beat Jump buttons**
+
+![Beat Jump buttons](../../docs/images/settings/set-jump.jpg)
+
+**Pads light up when pressed**
+
+![Pads light up when pressed](../../docs/images/settings/set-padlight.jpg)
+
+**Pad colours**
+
+![Pad colours](../../docs/images/settings/set-padcolour.jpg)
+
+**Time shown**
+
+![Time shown](../../docs/images/settings/set-time.jpg)
+
+**Key shown as**
+
+![Key shown as](../../docs/images/settings/set-key.jpg)
+
 ### MIDDLE
 | Setting | Choices |
 |---|---|
@@ -70,12 +114,52 @@ Tap the gear on the middle screen. Changes are saved. The default is listed firs
 | Hot cue names on waveforms | ON, OFF |
 | Star ratings in the track list | ON, OFF |
 
+#### What they look like
+
+Decks with nothing loaded show a copy of the same track.
+
+**Decks shown**
+
+![Decks shown](../../docs/images/settings/set-decks.jpg)
+
+**Waveform direction**
+
+![Waveform direction](../../docs/images/settings/set-direction.jpg)
+
+**Song info**
+
+![Song info](../../docs/images/settings/set-songinfo.jpg)
+
+**Deck column**
+
+![Deck column](../../docs/images/settings/set-column.jpg)
+
+**Color FX panel**
+
+![Color FX panel](../../docs/images/settings/set-cfxpanel.jpg)
+
+**Hot cue names on waveforms**
+
+![Hot cue names on waveforms](../../docs/images/settings/set-cuenames.jpg)
+
+**Star ratings in the track list**
+
+![Star ratings in the track list](../../docs/images/settings/set-stars.jpg)
+
 ### TOP BAR
 CDJ-3000 theme only: choose and order the buttons along the top of the side
 screens (STEMS, BEAT LOOP, KEY SHIFT, the pad modes, MEMORY CUE, TRACK INFO).
 
+**The TOP BAR page**
+
+![The TOP BAR page](../../docs/images/settings/set-topbar.jpg)
+
 ### COLOURS
 The colours of the low, mid and high waveform bands, with a reset.
+
+**Waveform colours**
+
+![Waveform colours](../../docs/images/settings/set-colours.jpg)
 
 ### SYSTEM
 | Setting | Choices |
@@ -91,6 +175,18 @@ The colours of the low, mid and high waveform bands, with a reset.
 | Log file | OFF, ON |
 | SINGLE / MULTI menu opens on | ONE PRESS, TWO PRESSES |
 | Phrase analysis on side screens | ON, OFF |
+
+#### What they look like
+
+The other settings on this page change nothing you can see in a still picture.
+
+**Phrase analysis on side screens**
+
+![Phrase analysis on side screens](../../docs/images/settings/set-phrases.jpg)
+
+**End of track warning (the time flashes red)**
+
+![End of track warning (the time flashes red)](../../docs/images/settings/set-endwarn.jpg)
 
 RESET ALL SETTINGS puts everything back.
 
