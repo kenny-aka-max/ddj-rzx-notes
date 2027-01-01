@@ -11,6 +11,14 @@ screens is drawn by this code; it contains no Pioneer or rekordbox files or code
 
 ## Screenshots
 
+### New in v2.3.2
+Captured with a real library. All settings and controls: [SETTINGS](docs/SETTINGS.md).
+
+| | |
+|---|---|
+| ![Keys that mix, in the track list](../docs/images/rb7-v232-key-match.jpg) | ![SYSTEM settings with the stem controls](../docs/images/rb7-v232-settings-system.jpg) |
+| Track list: keys that mix are green | Settings, SYSTEM page |
+
 ### New in v2.3.1
 Phrase analysis under the small waveform, captured with a real track.
 
@@ -61,7 +69,9 @@ Drawn by this code with made-up tracks.
 - Browsing: the track list you are looking at, folders and playlists, and the
   Collection columns (Date Added, Genre, Artist, Album and their sublevels).
 - Stems (when stem separation is on in rekordbox): a stem screen on each side,
-  by knob or touch.
+  by knob or touch, and from the Beat FX knobs, ON buttons and Release FX lever.
+- Key match: keys that mix with the current track are green in the track list.
+  **Every setting and control: [SETTINGS](docs/SETTINGS.md).**
 - Side screens: the pads of the selected mode (hot cue names and colours, Pad
   FX, sampler names, beat jump), BEAT FX selectors, RELEASE FX, time, tempo,
   BPM, loop, overview with hot and memory cues; track info, memory cue list,
@@ -100,7 +110,8 @@ Shown only when stem separation is enabled in rekordbox.
 
 The knobs of any mixer channel work with either SHIFT, and the stem screen shows
 which deck they are changing. It opens while SHIFT is held or from the STEMS
-button. There you can tap a name to cut it, slide a bar, RESET it at once, or
+button. The Beat FX knobs, FX ON buttons and Release FX lever work stems too:
+see [SETTINGS](docs/SETTINGS.md#stems). There you can tap a name to cut it, slide a bar, RESET it at once, or
 FADE it back.
 
 ## Try it without the controller
@@ -118,6 +129,7 @@ Close the emulator before using the real controller.
 ## Status
 | | |
 |---|---|
+| New in v2.3.2 | FX section stem controls, key match and the deck info order: tried on real hardware |
 | New in v2.3.1 | phrase analysis strip and taller RZX small waveforms: working |
 | New in v2.3 | tested and working on real hardware (rekordbox 7.3.0). Not tried on 7.2.20 |
 | 7.3.0 | data checked against rekordbox's window; confirmed working on real hardware (see below) |
@@ -172,7 +184,7 @@ Close the emulator before using the real controller.
   happened without the DLL.
 
 ## Documentation
-[DATA-MAP](docs/DATA-MAP.md) · [REMAPPING](docs/REMAPPING.md) ·
+[SETTINGS](docs/SETTINGS.md) · [DATA-MAP](docs/DATA-MAP.md) · [REMAPPING](docs/REMAPPING.md) ·
 [mappings](mappings/) · [screen protocol](../docs/screen-protocol.md) ·
 [security handshake](../docs/security-handshake.md) · [MIDI](../docs/midi-mapping.md)
 

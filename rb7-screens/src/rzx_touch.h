@@ -207,8 +207,8 @@ static void rzx_tap_settings(int x, int y) {
     int tab = g_settings_tab, n;
     const SetRow *rows = ui_set_rows(&n);
     if (rows) {
-        int r = (y - 52) / 41;
-        if (tab == 4 && y >= 420 && x >= 312 && x < 552) { rzx_opt_defaults(); InterlockedExchange(&g_view, 0); return; }
+        int r = (y - 52) / ui_set_pitch(n);
+        if (tab == 4 && y >= 428 && x >= 312 && x < 552) { rzx_opt_defaults(); InterlockedExchange(&g_view, 0); return; }
         if (y < 52 || r >= n || x < 312) return;
         int count = 0;
         while (count < 4 && rows[r].choice[count]) count++;

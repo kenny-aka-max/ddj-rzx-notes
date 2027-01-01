@@ -19,12 +19,13 @@ XDJ-RX.
 
 rekordbox 7 does not drive this controller's three screens.
 [`rb7-screens/`](rb7-screens/) does, from one small DLL placed beside
-`rekordbox.exe`. Current version: **v2.3.1**, tested and working on a real
+`rekordbox.exe`. Current version: **v2.3.2**, tested and working on a real
 DDJ-RZX with rekordbox 7.3.0.
 
 **[Download the latest release](../../releases/latest)** ·
 [install guide](rb7-screens/README.md#install) ·
-[all screenshots](rb7-screens/README.md#screenshots)
+[all screenshots](rb7-screens/README.md#screenshots) ·
+[settings and controls](rb7-screens/docs/SETTINGS.md)
 
 <p>
 <img src="docs/images/rb7-v23-cdj-middle-2deck.jpg" alt="CDJ-3000 theme, middle screen" width="49%">
@@ -48,7 +49,9 @@ DDJ-RZX with rekordbox 7.3.0.
   playlists and Collection columns.
 - **Side screens:** hot and memory cues, Pad FX, sampler names, beat jump,
   BEAT FX, RELEASE FX, time, tempo, loop and needle search.
-- **Stems:** vocal, instrument, bass and drums by knob or touch.
+- **Stems:** vocal, instrument, bass and drums by knob or touch; three of them
+  also from the Beat FX knobs, ON buttons and Release FX lever.
+- **Key match:** keys that mix are green in the track list.
 - **Sound Color FX:** the SINGLE and MULTI buttons and their menus, with the
   selected effect highlighted; Combo FX and Sampler Repeat touch pads.
 - **Settings on the screen:** tap the gear on the middle screen. They are kept
@@ -174,7 +177,7 @@ confidence.
 
 ## Status
 
-The rekordbox 7 screens are released and working (v2.3.1). The hardware research
+The rekordbox 7 screens are released and working (v2.3.2). The hardware research
 is a work in progress: Sections may be incomplete or get corrected as
 testing continues. Contributions / corrections from anyone else
 reverse-engineering this or sibling hardware (XDJ-RX, CDJ-3000, etc.)

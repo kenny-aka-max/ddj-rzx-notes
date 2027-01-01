@@ -24,15 +24,16 @@ Other version:
     load a track and read rzx.log.
 
 
-Upgrading: close rekordbox, run install.bat and choose U, then run it again
-and choose I. Your settings (rzx.ini) are kept.
-Settings: tap the gear on the middle screen.
-
-Stems (when enabled in rekordbox): either SHIFT + TRIM / HI / MID / LOW =
-BASS / VOCAL / INST / DRUMS, or the STEMS button on a side screen.
-
 Remove: install.bat, choose U.
 
 No controller? Try the screens in a window:
   install Python, then:  pip install pillow
   run preview.bat, then start rekordbox and load a track.
+
+STEMS ON THE FX SECTION (with track separation on)
+SHIFT + FX knobs 1-3: VOCAL, INST, DRUMS level. SHIFT + FX ON 1-3: that stem off/on.
+Left unit works deck 1 or 3, right unit deck 2 or 4, whichever is selected.
+These control 3 stems only: with 4 stems, BASS is not on the FX section.
+SHIFT + RELEASE FX lever, while a stem is down: hold it and the stems rise, faster the further
+it is pulled; let go and they stay there. All the way down = back at once.
+The three SHIFT functions can be switched off on the SYSTEM settings page.

@@ -7,12 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define RZX_VERSION "v2.3.1"
+#define RZX_VERSION "v2.3.2"
 
 enum { OPT_THEME, OPT_APPEAR, OPT_TITLE, OPT_PHASE, OPT_JUMP, OPT_LIGHT_OFF, OPT_FILLED, OPT_MENU_OFF, OPT_TIME, OPT_KEY,
        OPT_INFO, OPT_COLUMN_OFF, OPT_CFX_OFF, OPT_NAMES_OFF, OPT_FPS30, OPT_QUALITY, OPT_NEEDLE_OFF, OPT_SHIFT_OFF,
        OPT_END, OPT_LOG, OPT_LOW, OPT_MID, OPT_HIGH,
-       OPT_RZX_TITLE, OPT_RZX_COLUMN, OPT_RZX_CFX, OPT_STARS_OFF, OPT_CFX_TWICE, OPT_PHRASE_OFF, OPT_TOP,          /* eight top bar slots from here */
+       OPT_RZX_TITLE, OPT_RZX_COLUMN, OPT_RZX_CFX, OPT_STARS_OFF, OPT_CFX_TWICE, OPT_PHRASE_OFF,
+       OPT_FXKNOB_OFF, OPT_FXON_OFF, OPT_LEVER_OFF, OPT_TOP,          /* eight top bar slots from here */
        OPT_N = OPT_TOP + 8 };
 #define TOP_ITEMS 14                 /* 0 = none */
 static volatile LONG g_opt[OPT_N] = { [OPT_TOP] = 1, 2, 3, 4 };
@@ -24,8 +25,10 @@ static volatile LONG g_cfx_is_multi; /* Sound Color FX is in MULTI mode */
 static const char *const OPT_KEY_NAME[OPT_TOP] = { "theme", "appearance", "title", "phase", "jump_buttons", "pad_light_off",
     "pad_filled", "auto_menu_off", "time_shown", "key_shown", "song_info", "deck_column_off", "cfx_panel_off",
     "cue_names_off", "fps30", "quality", "needle_off", "shift_stems_off", "end_warning", "log", "wave_low", "wave_mid",
-    "wave_high", "rzx_title", "rzx_column", "rzx_cfx_panel", "stars_off", "cfx_twice", "phrases_off" };
-static const int OPT_CHOICES[OPT_TOP] = { 2, 2, 2, 3, 2, 2, 2, 2, 3, 3, 2, 2, 2, 2, 2, 3, 2, 2, 4, 2, 9, 9, 9, 2, 2, 2, 2, 2 };
+    "wave_high", "rzx_title", "rzx_column", "rzx_cfx_panel", "stars_off", "cfx_twice", "phrases_off",
+    "fx_knob_stems_off", "fx_on_stems_off",
+    "lever_stems_off" };
+static const int OPT_CHOICES[OPT_TOP] = { 2, 2, 2, 3, 2, 2, 2, 2, 3, 3, 2, 2, 2, 2, 2, 3, 2, 2, 4, 2, 9, 9, 9, 2, 2, 2, 2, 2, 2, 2, 2 };
 
 #define RZX_CDJ_THEME (g_opt[OPT_THEME] == 1)
 

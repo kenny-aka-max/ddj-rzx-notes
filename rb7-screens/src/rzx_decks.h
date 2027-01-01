@@ -25,6 +25,7 @@ typedef struct {
     struct { float at; uint8_t kind; } phrase[64];   /* phrase analysis: start ms, PSSI kind */
     int phrase_n, mood;               /* mood 1 high, 2 mid, 3 low */
     float phrase_end;                 /* ms */
+    DWORD moved_at;                   /* tick the play position last moved */
     char key[16];
     char album[128], genre[64], comment[128];
     int rating;
@@ -491,6 +492,7 @@ static int rzx_read_decks(HANDLE p, uintptr_t base) {
         }
         double pos = (double)samples / 44100.0;
         rzx_played_step(i, d->path, pos - d->pos, d->loaded);
+        if (pos != d->pos) d->moved_at = GetTickCount();
         d->pos = pos;
         d->bpm = bpm;
         snprintf(d->title, sizeof(d->title), "%s", title);

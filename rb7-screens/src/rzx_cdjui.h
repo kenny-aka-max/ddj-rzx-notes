@@ -620,7 +620,8 @@ static void cdj_middle(void) {
         }
         if (m.infoh) {
             int rows = m.n / 2, h = m.infoh / rows;
-            cdj_info_panel(i, k % 2 * 400, m.H + k / 2 * h, 400, h);
+            int at = m.n == 4 ? i : k;      /* four: 1 2 over 3 4, as the decks sit */
+            cdj_info_panel(i, at % 2 * 400, m.H + at / 2 * h, 400, h);
         }
     }
     g_ui_nonames = 0;
@@ -713,7 +714,7 @@ static void rzx_middle_more(void) {
             if (bar) ui_text(wx + 8, head + (m.H - head - 20) / 2 - 4, 12, W_SEMI, UI_WHITE, AT_LEFT, 60, s);
             rzx_rect(x + w - 1, 0, 1, m.H, ST_EDGE);
         }
-        if (m.infoh) rzx_info_panel(i, k % 2 * 400, m.H + k / 2 * (m.infoh / (m.n / 2)), 400, m.infoh / (m.n / 2));
+        if (m.infoh) rzx_info_panel(i, (m.n == 4 ? i : k) % 2 * 400, m.H + (m.n == 4 ? i : k) / 2 * (m.infoh / (m.n / 2)), 400, m.infoh / (m.n / 2));
     }
     g_ui_nonames = 0;
     if (m.cfxw) rzx_cfx_panel_draw(m.W, m.H);
@@ -762,6 +763,9 @@ static const SetRow SET_SYSTEM[] = {
     {OPT_QUALITY, "Picture quality", {"HIGH (93%)", "NORMAL (85%)", "LOW (75%)"}},
     {OPT_NEEDLE_OFF, "Touch needle search", {"ON", "OFF"}},
     {OPT_SHIFT_OFF, "SHIFT + EQ knobs control stems", {"ON", "OFF"}},
+    {OPT_FXKNOB_OFF, "SHIFT + FX knobs: stems (no BASS)", {"ON", "OFF"}},
+    {OPT_FXON_OFF, "SHIFT + FX ON: stems (no BASS)", {"ON", "OFF"}},
+    {OPT_LEVER_OFF, "SHIFT + RELEASE FX: stems back", {"ON", "OFF"}},
     {OPT_END, "End of track warning", {"30 s", "15 s", "60 s", "OFF"}},
     {OPT_LOG, "Log file", {"ON", "OFF"}},
     {OPT_CFX_TWICE, "SINGLE / MULTI menu opens on", {"ONE PRESS", "TWO PRESSES"}},
@@ -772,10 +776,12 @@ static const char *const SET_TABS[5] = {"DISPLAY", "MIDDLE", "TOP BAR", "COLOURS
 /* the rows of the open page, or NULL for TOP BAR and COLOURS */
 static const SetRow *ui_set_rows(int *n) {
     int tab = g_settings_tab;
-    *n = tab == 0 ? 10 : tab == 4 ? 8 : 7;
+    *n = tab == 0 ? 10 : tab == 4 ? 11 : 7;
     return tab == 0 ? (RZX_CDJ_THEME ? SET_DISPLAY : SET_DISPLAY_RZX) : tab == 1 ? (RZX_CDJ_THEME ? SET_MIDDLE : SET_MIDDLE_RZX)
                     : tab == 4 ? SET_SYSTEM : NULL;
 }
+/* a page of ten or more rows is packed closer, to keep RESET below it */
+static int ui_set_pitch(int n) { return n > 10 ? 34 : n > 9 ? 37 : 41; }
 static int ui_set_value(int opt) {
     if (opt == SET_ALWAYS) return 0;
     if (opt == SET_RZX_PHASE) return g_opt[OPT_PHASE] == 2;
@@ -793,16 +799,16 @@ static void ui_settings(void) {
     int n;
     const SetRow *rows = ui_set_rows(&n);
     for (int r = 0; rows && r < n; r++) {
-        int y = 52 + r * 41, count = 0, value = ui_set_value(rows[r].opt);
+        int y = 52 + r * ui_set_pitch(n), count = 0, value = ui_set_value(rows[r].opt);
         snprintf(s, sizeof(s), "%s", rows[r].label);
         ui_text(16, y + 23, 15, W_REG, UI_WHITE, AT_LEFT, 290, s);
         while (count < 4 && rows[r].choice[count]) count++;
         int w = count > 3 ? 116 : 156;
         for (int c = 0; c < count; c++)
-            ui_button(312 + c * (w + 4), y, w, 36, rows[r].choice[c], 13, value == c ? 0x000000 : UI_WHITE, ST_EDGE,
+            ui_button(312 + c * (w + 4), y, w, ui_set_pitch(n) - (n > 9 ? 3 : 5), rows[r].choice[c], 13, value == c ? 0x000000 : UI_WHITE, ST_EDGE,
                       value == c ? 0x0A82E0 : ST_FILL);
     }
-    if (g_settings_tab == 4) ui_button(312, 420, 240, 40, "RESET ALL SETTINGS", 13, UI_WHITE, ST_RED, ST_FILL);
+    if (g_settings_tab == 4) ui_button(312, 428, 240, 40, "RESET ALL SETTINGS", 13, UI_WHITE, ST_RED, ST_FILL);
     if (g_settings_tab == 2 && !RZX_CDJ_THEME) ui_text(400, 240, 18, W_REG, ST_GREY, AT_CENTER, 760, "The RZX theme has no top bar.");
     else if (g_settings_tab == 2) {
         int used = rzx_top_count();

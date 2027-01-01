@@ -28,6 +28,93 @@ static DWORD_PTR g_rb_midi_inst;
 
 static volatile DWORD g_stamp, g_stamp_tick;   /* last real message: its time stamp, and ours */
 
+/* SHIFT + a Beat FX unit's three knobs: VOCAL, INST and DRUMS of the deck that
+ * side is on, 0 to 100% up to the knob's middle, as the EQ knobs. Without SHIFT the knob is then
+ * ignored until it is back where it was, as below. Returns 1 to keep the message
+ * from rekordbox. */
+static int rzx_stem_fx_knob(RzxMidiCb cb, HMIDIIN h, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR p2) {
+    static int msb[2][3], grabbed[2][3], last[2][3];
+    static int at[2][3] = {{-1, -1, -1}, {-1, -1, -1}};        /* where rekordbox has it */
+    unsigned status = p1 & 0xFF, d1 = (p1 >> 8) & 0x7F, d2 = (p1 >> 16) & 0x7F;
+    unsigned side = status & 1, num = d1 & ~0x20u, plain = num & ~0x10u;
+    int fine = (d1 & 0x20) != 0;
+    if (plain != 0x02 && plain != 0x04 && plain != 0x06) return 0;
+    int n = (int)plain / 2 - 1, k = n + 1;
+    int shift = num != plain || g_shift[0] || g_shift[1] || g_shift[2] || g_shift[3];
+    if (!fine) msb[side][n] = (int)d2;
+    if (g_stems_on && !g_opt[OPT_FXKNOB_OFF] && shift) {
+        int deck = (int)g_side_deck[side];
+        /* these knobs rest a little short of the middle, so full is reached from 93% */
+        int level = (msb[side][n] << 7 | (fine ? (int)d2 : 0)) * 8192 / 7620;
+        if (level > 8192) level = 8192;
+        grabbed[side][n] = 1;
+        if (!fine) last[side][n] = (int)d2;
+        InterlockedExchange(&g_stem_moved[deck], (LONG)(GetTickCount() | 1));
+        InterlockedExchange(&g_stem_ramp[deck][k], 0);
+        InterlockedExchange(&g_stem_level[deck][k], level);
+        cb(h, MIM_DATA, inst, (0xB0 + deck) | (0x4Cu + k) << 8 | (unsigned)(level >> 7) << 16, p2);
+        cb(h, MIM_DATA, inst, (0xB0 + deck) | (0x6Cu + k) << 8 | (unsigned)(level & 127) << 16, p2);
+        return 1;
+    }
+    if (grabbed[side][n]) {
+        if (fine) return 1;
+        if (at[side][n] >= 0) {
+            int was = last[side][n] - at[side][n], now = (int)d2 - at[side][n];
+            last[side][n] = (int)d2;
+            if (abs(now) > 2 && was * now > 0) return 1;
+        }
+        grabbed[side][n] = 0;
+    }
+    if (!fine) at[side][n] = (int)d2;
+    return 0;
+}
+
+/* SHIFT + a unit's ON button 1..3 (rekordbox's FX SELECT, taken from it here):
+ * VOCAL, INST or DRUMS of that side's deck off, or back to full. */
+static int rzx_stem_button(RzxMidiCb cb, HMIDIIN h, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR p2) {
+    static int ours[2][3];
+    unsigned side = p1 & 1, n = ((p1 >> 8) & 0x7F) - 0x63, d2 = (p1 >> 16) & 0x7F;
+    if (n > 2) return 0;
+    if ((p1 & 0xF0) != 0x90 || !d2) {               /* let go: ours if the press was */
+        int was = ours[side][n];
+        ours[side][n] = 0;
+        return was;
+    }
+    if (!g_stems_on || g_opt[OPT_FXON_OFF]) return 0;
+    int deck = (int)g_side_deck[side], k = (int)n + 1;
+    int level = g_stem_level[deck][k] < 200 ? 8192 : 0;      /* any sound: off */
+    ours[side][n] = 1;
+    InterlockedExchange(&g_stem_moved[deck], (LONG)(GetTickCount() | 1));
+    InterlockedExchange(&g_stem_ramp[deck][k], 0);
+    InterlockedExchange(&g_stem_level[deck][k], level);
+    cb(h, MIM_DATA, inst, (0xB0 + deck) | (0x4Cu + k) << 8 | (unsigned)(level >> 7) << 16, p2);
+    cb(h, MIM_DATA, inst, (0xB0 + deck) | (0x6Cu + k) << 8 | (unsigned)(level & 127) << 16, p2);
+    return 1;
+}
+
+/* SHIFT + the RELEASE FX lever brings back the stems of the deck that side is on, while
+ * any is turned down: they rise for as long as it is held, faster the further
+ * it is pulled, and stay where they got to when it is let go; all the way down
+ * is at once. rekordbox does not see that pull, so no release effect plays.
+ * Without SHIFT, or with all stems up,
+ * the lever is rekordbox's as usual. */
+static volatile LONG g_lever[2], g_lever_deck[2];   /* how far it is held, and for which deck */
+static int rzx_stem_lever(DWORD_PTR p1) {
+    static int ours[2], theirs[2];
+    unsigned side = p1 & 1, d2 = (p1 >> 16) & 0x7F;
+    int shift = (p1 & 0x2000) || g_shift[0] || g_shift[1] || g_shift[2] || g_shift[3];   /* B? 38 */
+    if (!ours[side]) {
+        int d = (int)g_side_deck[side], down = !g_stems3 && g_bass_off[d];
+        for (int k = 1; k < 4; k++) down |= g_stem_level[d][k] < 8100;
+        if (theirs[side] || !d2 || !shift || g_opt[OPT_LEVER_OFF] || !g_stems_on || !down) { theirs[side] = d2 != 0; return 0; }
+        ours[side] = 1;
+        InterlockedExchange(&g_lever_deck[side], d);
+    }
+    InterlockedExchange(&g_lever[side], (LONG)d2);
+    if (!d2) ours[side] = 0;
+    return 1;
+}
+
 /* Either SHIFT + a channel's TRIM / HI / MID / LOW work the stems of that deck: the
  * knob is kept from rekordbox's mixer and sent on as the stem control the
  * installer maps (PART ISOLATOR B? 4D..4F, ACTIVE PART BASS B? 4A). After SHIFT
@@ -42,6 +129,11 @@ static int rzx_stem_filter(RzxMidiCb cb, HMIDIIN h, DWORD_PTR inst, DWORD_PTR p1
     if ((status & 0xFC) == 0x90 && d1 == 0x3F) {                 /* SHIFT */
         InterlockedExchange(&g_shift[deck], d2 ? (LONG)(GetTickCount() | 1) : 0);
         return 0;
+    }
+    if ((status & 0xEE) == 0x84) return rzx_stem_button(cb, h, inst, p1, p2);     /* 84 85 94 95 */
+    if (status == 0xB4 || status == 0xB5) {
+        if (num == 0x18) return rzx_stem_lever(p1);
+        return rzx_stem_fx_knob(cb, h, inst, p1, p2);
     }
     if ((status & 0xFC) != 0xB0) return 0;
     int k = num == 0x04 ? 0 : num == 0x07 ? 1 : num == 0x0B ? 2 : num == 0x0F ? 3 : -1;
@@ -162,6 +254,7 @@ static void rzx_patch_import(const char *dll, const char *name, void *to, void *
 /* CFX1On..CFX6On: SPACE, DUB ECHO, CRUSH, SWEEP, PITCH, FILTER (channel 7) */
 static const unsigned char RZX_CFX_NOTE[6] = {0x00, 0x01, 0x02, 0x03, 0x24, 0x25};
 static volatile LONG g_beatfx[2][3];
+static volatile LONG g_stem_lamps_on;          /* the ON lights are showing stems */
 
 /* rekordbox lights the controller's VINYL buttons itself (note 0x3A, channel =
  * deck): the only place vinyl mode shows. */
@@ -172,6 +265,8 @@ static MMRESULT WINAPI rzx_hook_out_short(HMIDIOUT h, DWORD msg) {
     unsigned note = (msg >> 8) & 0x7F;
     if (h == g_midi_out && (msg & 0xFE) == 0x94 && note >= 0x47 && note <= 0x49)
         InterlockedExchange(&g_beatfx[msg & 1][note - 0x47], (msg >> 16 & 0x7F) ? 1 : 2);
+    if (h == g_midi_out && g_stem_lamps_on && (msg & 0xFE) == 0x94 &&
+        ((note >= 0x47 && note <= 0x49) || (note >= 0x63 && note <= 0x65))) return MMSYSERR_NOERROR;
     if (h == g_midi_out && (msg & 0xFC) == 0xB0 && note == 0x4A)     /* BASS part lit = playing */
         InterlockedExchange(&g_bass_off[msg & 3], (msg >> 16 & 0x7F) ? 0 : 1);
     for (int k = 0; h == g_midi_out && (msg & 0xFF) == 0x96 && k < 6; k++)
@@ -203,6 +298,69 @@ static void rzx_stem_set(int deck, int k, int v) {
     InterlockedExchange(&g_stem_level[deck][k], v);
     rzx_to_rekordbox(0xB0 + deck, 0x4C + k, v >> 7);
     rzx_to_rekordbox(0xB0 + deck, 0x6C + k, v & 127);
+}
+
+#define RZX_LEVER_FULL 0x70
+/* the rise for a held lever, from the deck loop: 8 s for a stem's whole way at
+ * the lightest touch, under 1 s just short of all the way */
+static void rzx_stem_lever_step(void) {
+    static DWORD last[2];
+    for (int side = 0; side < 2; side++) {
+        int v = (int)g_lever[side], d = (int)g_lever_deck[side];
+        DWORD now = GetTickCount();
+        if (v < 6) { last[side] = 0; continue; }
+        if (!last[side]) { last[side] = now | 1; continue; }
+        DWORD gone = now - last[side];
+        int full = v >= RZX_LEVER_FULL;
+        if (!full && gone < 30) continue;
+        last[side] = now | 1;
+        int whole = 8000 - (v - 6) * 7200 / (RZX_LEVER_FULL - 6);
+        int step = full ? 8192 : (int)(8192 * (gone > 200 ? 200 : gone) / (DWORD)whole);
+        int rose = 0, short_of = 0;
+        for (int k = 1; k < 4; k++) {
+            int level = (int)g_stem_level[d][k];
+            if (level >= 8192) continue;
+            InterlockedExchange(&g_stem_ramp[d][k], 0);
+            rzx_stem_set(d, k, level + step);
+            rose = 1;
+            short_of |= level + step < 8192;
+        }
+        if (!g_stems3 && g_bass_off[d] && !short_of) {     /* BASS is only on or off */
+            InterlockedExchange(&g_bass_off[d], 0);
+            rzx_to_rekordbox(0xB0 + d, 0x4A, 0x7F);
+            rzx_to_rekordbox(0xB0 + d, 0x4A, 0);
+            rose = 1;
+        }
+        if (rose) InterlockedExchange(&g_stem_moved[d], (LONG)(now | 1));
+    }
+}
+
+/* While SHIFT is held, a unit's ON lights show its three stems: lit = heard.
+ * Both the plain and the SHIFT light of each button are set, and rekordbox's
+ * own are held back meanwhile (rzx_hook_out_short). */
+static void rzx_stem_lamps(void) {
+    static int shown[2];                 /* the lights are ours: bits lit, plus 8 */
+    static DWORD sent[2];
+    if (!g_midi_out) return;
+    int shift = g_shift[0] || g_shift[1] || g_shift[2] || g_shift[3];
+    int on = shift && g_stems_on && !g_opt[OPT_FXON_OFF];
+    InterlockedExchange(&g_stem_lamps_on, on);
+    for (int side = 0; side < 2; side++) {
+        int deck = (int)g_side_deck[side], want = 0;
+        if (on) {
+            want = 8;
+            for (int n = 0; n < 3; n++) want |= (g_stem_level[deck][n + 1] >= 200) << n;
+        }
+        if (!on && !shown[side]) continue;
+        if (on && want == shown[side] && GetTickCount() - sent[side] < 100) continue;
+        for (int n = 0; n < 3; n++) {
+            int plain = on ? want >> n & 1 : g_beatfx[side][n] == 1;
+            midiOutShortMsg(g_midi_out, (0x94 + side) | (0x47 + n) << 8 | (plain ? 0x7F : 0) << 16);
+            midiOutShortMsg(g_midi_out, (0x94 + side) | (0x63 + n) << 8 | (on && plain ? 0x7F : 0) << 16);
+        }
+        shown[side] = want;
+        sent[side] = GetTickCount();
+    }
 }
 
 /* RESET and FADE: move a level back to the middle, at once or over g_stem_ramp_ms */
@@ -385,6 +543,8 @@ static void rzx_search_step(void) {
     }
     InterlockedExchange(&g_cfx_is_multi, g_cfx_panel && g_cfxm.nitem && rzx_cfx_multi());
     rzx_stem_ramps();
+    rzx_stem_lever_step();
+    rzx_stem_lamps();
     LONG mode = InterlockedExchange(&g_cfx_mode, 0);
     if (mode) {          /* one press opens its menu, or two quick ones (a setting); one more closes it */
         static LONG before;

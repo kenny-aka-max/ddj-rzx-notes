@@ -486,22 +486,52 @@ static int ui_remain(const RzxDeck *d) {
 }
 
 /* the key as chosen: as rekordbox writes it, as a name (Em) or a number (9A) */
-static const char *ui_key_name(const char *key) {
+static int ui_key_at(const char *key) {
     static const char *const NAME[24] = {"Abm", "B", "Ebm", "F#", "Bbm", "Db", "Fm", "Ab", "Cm", "Eb", "Gm", "Bb",
         "Dm", "F", "Am", "C", "Em", "G", "Bm", "D", "F#m", "A", "Dbm", "E"};
     static const char *const ALSO[24] = {"G#m", "", "D#m", "Gb", "A#m", "C#", "", "G#", "", "D#", "", "A#",
         "", "", "", "", "", "", "", "", "Gbm", "", "C#m", ""};
-    static __thread char s[4];
     int at = -1, number;
     char letter;
     for (int k = 0; k < 24; k++)
         if (!strcmp(key, NAME[k]) || !strcmp(key, ALSO[k])) at = k;
     if (at < 0 && sscanf(key, "%d%c", &number, &letter) == 2 && number >= 1 && number <= 12)
         at = (number - 1) * 2 + (letter == 'B');
+    return at;
+}
+
+static const char *ui_key_name(const char *key) {
+    static const char *const NAME[24] = {"Abm", "B", "Ebm", "F#", "Bbm", "Db", "Fm", "Ab", "Cm", "Eb", "Gm", "Bb",
+        "Dm", "F", "Am", "C", "Em", "G", "Bm", "D", "F#m", "A", "Dbm", "E"};
+    static __thread char s[4];
+    int at = ui_key_at(key);
     if (at < 0 || !g_opt[OPT_KEY]) return key;
     if (g_opt[OPT_KEY] == 1) return NAME[at];
     snprintf(s, sizeof(s), "%d%c", at / 2 + 1, at & 1 ? 'B' : 'A');
     return s;
+}
+
+/* The key the track list is matched against: the master deck's, or else that of
+ * the deck playing (or last played). -1 when there is none. */
+static int ui_mix_key(void) {
+    const RzxDeck *best = NULL;
+    DWORD now = GetTickCount(), age = 0xFFFFFFFF;
+    for (int i = 0; i < 4; i++) {
+        const RzxDeck *d = &g_decks[i];
+        if (!d->loaded || ui_key_at(d->key) < 0) continue;
+        if (d->master) return ui_key_at(d->key);
+        DWORD old = now - d->moved_at < 500 ? 0 : now - d->moved_at;
+        if (old < age) { age = old; best = d; }
+    }
+    return best ? ui_key_at(best->key) : -1;
+}
+
+/* The same key, one step either way round the key wheel, or its relative
+ * major or minor. Keys are numbered 0..23: two to a wheel position. */
+static int ui_key_mixes(int a, int b) {
+    if (a < 0 || b < 0) return 0;
+    int step = (a / 2 - b / 2 + 12) % 12;
+    return !step || ((a & 1) == (b & 1) && (step == 1 || step == 11));
 }
 
 static const char *ui_key(const RzxDeck *d) {
@@ -1089,8 +1119,9 @@ static int ui_sync_y(int n, int colw, int h) {          /* two decks: centred on
     return n == 2 && mid > under ? mid : under;
 }
 static void ui_sync_tall(const RzxDeck *d, int x, int y, int w, int bh) {
-    ui_button(x, y, w, bh, "SYNC", bh > 16 ? 11 : 9, d->sync ? 0x000000 : ST_GREY, ST_EDGE, d->sync ? UI_WHITE : ST_FILL);
-    ui_button(x, y + bh + 1, w, bh, "MASTER", bh > 16 ? 11 : 9, d->master ? 0x000000 : ST_GREY, ST_EDGE,
+    int size = w < 50 ? 8 : bh > 16 ? 11 : 9;             /* narrow: MASTER has to fit */
+    ui_button(x, y, w, bh, "SYNC", size, d->sync ? 0x000000 : ST_GREY, ST_EDGE, d->sync ? UI_WHITE : ST_FILL);
+    ui_button(x, y + bh + 1, w, bh, "MASTER", size, d->master ? 0x000000 : ST_GREY, ST_EDGE,
               d->master ? ST_ORANGE : ST_FILL);
 }
 
@@ -1188,7 +1219,10 @@ static void ui_browse(void) {
         if (g_browse.row[k].bpm > 0) snprintf(s, sizeof(s), "%.1f", g_browse.row[k].bpm / 100.0);
         else snprintf(s, sizeof(s), "--");
         ui_text(728, y + 22, 15, W_SEMI, UI_WHITE, AT_RIGHT, 60, s);
-        ui_text(788, y + 22, 14, W_SEMI, sel ? UI_WHITE : 0x8FC7FF, AT_RIGHT, 52, ui_key_name(g_browse.row[k].key));
+        int mix = ui_key_mixes(ui_key_at(g_browse.row[k].key), ui_mix_key());
+        if (mix) rzx_rect(744, y + 5, 50, 24, 0x2FD06A);
+        ui_text(788, y + 22, 14, W_SEMI, mix ? 0x000000 : sel ? UI_WHITE : 0x8FC7FF, AT_RIGHT, 52,
+                ui_key_name(g_browse.row[k].key));
     }
     rzx_rect(8, 430, 784, 1, ST_EDGE);
     if (picked >= 0) {                  /* the rest of what is known about the selected track */

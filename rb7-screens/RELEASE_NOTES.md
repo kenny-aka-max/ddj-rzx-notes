@@ -93,3 +93,15 @@ screen can still drop below 60fps when its picture is busy.
 
 - Phrase analysis strip under the small waveform on the side screens, both themes; on/off on the SYSTEM settings page.
 - RZX theme: taller small waveforms.
+
+## v2.3.2
+
+- Stems from the FX section: SHIFT + Beat FX knobs 1-3 (level), SHIFT + FX ON
+  1-3 (off / on, lit = heard), SHIFT + Release FX lever (bring stems back, as
+  fast as you pull). Three stems only; each can be switched off in settings.
+- Key match: keys that mix with the current track are green in the track list.
+- Four-deck view: the song info blocks read 1, 2 over 3, 4.
+- RZX theme: MASTER is no longer cut off on the narrow button.
+- A settings and controls page: docs/SETTINGS.md.
+
+Tried on real hardware.
