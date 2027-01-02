@@ -1,0 +1,201 @@
+name,group,kind,index,message,shift_message,name_basis
+,,button,0x02,ch5 NOTE 0x69,ch5 NOTE 0x67,
+,,button,0x03,ch5 NOTE 0x6A,ch5 NOTE 0x68,
+,,button,0x04,ch6 NOTE 0x69,ch6 NOTE 0x67,
+,,button,0x05,ch6 NOTE 0x6A,ch6 NOTE 0x68,
+,,button,0x06,ch7 NOTE 0x20,ch7 NOTE 0x2D,
+,,button,0x07,ch7 NOTE 0x22,ch7 NOTE 0x2F,
+CH1 LOAD,mixer,button,0x08,ch7 NOTE 0x46,ch7 NOTE 0x58,inferred from column order
+CH2 LOAD,mixer,button,0x09,ch7 NOTE 0x47,ch7 NOTE 0x59,inferred from column order
+CH3 LOAD,mixer,button,0x0A,ch7 NOTE 0x48,ch7 NOTE 0x60,inferred from column order
+CH4 LOAD,mixer,button,0x0B,ch7 NOTE 0x49,ch7 NOTE 0x61,inferred from column order
+CH1 CUE,mixer,button,0x0C,ch1 NOTE 0x54,ch1 NOTE 0x68,key matrix
+CH2 CUE,mixer,button,0x0D,ch2 NOTE 0x54,ch2 NOTE 0x68,key matrix
+CH3 CUE,mixer,button,0x0E,ch3 NOTE 0x54,ch3 NOTE 0x68,key matrix
+CH4 CUE,mixer,button,0x0F,ch4 NOTE 0x54,ch4 NOTE 0x68,key matrix
+SMP CUE,mixer,button,0x10,ch7 NOTE 0x69,ch7 NOTE 0x6E,key matrix
+MAS CUE,mixer,button,0x11,ch7 NOTE 0x63,ch7 NOTE 0x62,key matrix
+,,button,0x12,ch7 NOTE 0x00,ch7 NOTE 0x08,
+,,button,0x13,ch7 NOTE 0x02,ch7 NOTE 0x0A,
+,,button,0x14,ch7 NOTE 0x24,ch7 NOTE 0x34,
+,,button,0x15,ch7 NOTE 0x01,ch7 NOTE 0x09,
+,,button,0x16,ch7 NOTE 0x03,ch7 NOTE 0x0B,
+,,button,0x17,ch7 NOTE 0x25,ch7 NOTE 0x35,
+OSC1,mixer,button,0x18,ch7 NOTE 0x04,ch7 NOTE 0x0C,key matrix
+,,button,0x19,ch7 NOTE 0x05,ch7 NOTE 0x0D,
+OSC3,mixer,button,0x1A,ch7 NOTE 0x06,ch7 NOTE 0x0E,key matrix
+,,button,0x1B,ch7 NOTE 0x07,ch7 NOTE 0x0F,
+MIC FX1,mixer,button,0x1C,ch7 NOTE 0x26,ch7 NOTE 0x36,key matrix
+,,button,0x1D,ch7 NOTE 0x27,ch7 NOTE 0x37,
+MIC FX3,mixer,button,0x1E,ch7 NOTE 0x28,ch7 NOTE 0x38,key matrix
+,,button,0x1F,ch7 NOTE 0x29,ch7 NOTE 0x39,
+,,button,0x20,ch7 NOTE 0x00,ch7 NOTE 0x08,
+,,button,0x21,ch7 NOTE 0x04,ch7 NOTE 0x0C,
+,,button,0x22,ch7 NOTE 0x26,ch7 NOTE 0x36,
+,,button,0x23,ch7 NOTE 0x74,ch7 NOTE 0x1E,
+,,button,0x24,ch7 NOTE 0x75,ch7 NOTE 0x45,
+,,button,0x25,ch7 NOTE 0x76,ch7 NOTE 0x5F,
+,,button,0x26,ch7 NOTE 0x77,ch7 NOTE 0x67,
+Middle screen touch,screens,button,0x27,ch7 NOTE 0x7A,ch7 NOTE 0x7A,matches a live capture
+,,button,0x28,ch7 NOTE 0x64,ch7 NOTE 0x68,
+,,button,0x29,ch7 NOTE 0x6D,ch7 NOTE 0x6F,
+,,button,0x2A,ch7 NOTE 0x5D,ch7 NOTE 0x5E,
+Left deck FX 1 ON,left,button,0x2B,ch5 NOTE 0x47,ch5 NOTE 0x63,key matrix
+Left deck FX 2 ON,left,button,0x2C,ch5 NOTE 0x48,ch5 NOTE 0x64,key matrix
+Left deck FX 3 ON,left,button,0x2D,ch5 NOTE 0x49,ch5 NOTE 0x65,key matrix
+Left deck FX TAB,left,button,0x2E,ch5 NOTE 0x40,ch5 NOTE 0x61,key matrix
+Left deck BEAT<,left,button,0x2F,ch5 NOTE 0x4A,ch5 NOTE 0x6C,key matrix
+Left deck BEAT>,left,button,0x30,ch5 NOTE 0x4B,ch5 NOTE 0x6D,key matrix
+Left deck TAP,left,button,0x31,ch5 NOTE 0x6B,ch5 NOTE 0x66,key matrix
+Right deck FX 1 ON,right,button,0x32,ch6 NOTE 0x47,ch6 NOTE 0x63,key matrix
+Right deck FX 2 ON,right,button,0x33,ch6 NOTE 0x48,ch6 NOTE 0x64,key matrix
+Right deck FX 3 ON,right,button,0x34,ch6 NOTE 0x49,ch6 NOTE 0x65,key matrix
+Right deck FX TAB,right,button,0x35,ch6 NOTE 0x40,ch6 NOTE 0x61,key matrix
+Right deck BEAT<,right,button,0x36,ch6 NOTE 0x4A,ch6 NOTE 0x6C,key matrix
+Right deck BEAT>,right,button,0x37,ch6 NOTE 0x4B,ch6 NOTE 0x6D,key matrix
+Right deck TAP,right,button,0x38,ch6 NOTE 0x6B,ch6 NOTE 0x66,key matrix
+CH1 FX1,mixer,button,0x39,ch7 NOTE 0x4C,ch7 NOTE 0x70,key matrix
+CH1 FX2,mixer,button,0x3A,ch7 NOTE 0x50,ch7 NOTE 0x54,inferred from column order
+CH2 FX1,mixer,button,0x3B,ch7 NOTE 0x4D,ch7 NOTE 0x71,key matrix
+CH2 FX2,mixer,button,0x3C,ch7 NOTE 0x51,ch7 NOTE 0x55,inferred from column order
+CH3 FX1,mixer,button,0x3D,ch7 NOTE 0x4E,ch7 NOTE 0x72,key matrix
+CH3 FX2,mixer,button,0x3E,ch7 NOTE 0x52,ch7 NOTE 0x56,inferred from column order
+CH4 FX1,mixer,button,0x3F,ch7 NOTE 0x4F,ch7 NOTE 0x73,key matrix
+CH4 FX2,mixer,button,0x40,ch7 NOTE 0x53,ch7 NOTE 0x57,inferred from column order
+,,button,0x41,ch7 NOTE 0x3A,ch7 NOTE 0x40,
+,,button,0x42,ch7 NOTE 0x3C,ch7 NOTE 0x42,
+MAS FX1,mixer,button,0x43,ch7 NOTE 0x3B,ch7 NOTE 0x41,key matrix
+,,button,0x44,ch7 NOTE 0x3D,ch7 NOTE 0x43,
+,,button,0x45,ch1|ch3 NOTE 0x41,ch1|ch3 NOTE 0x41,
+,,button,0x46,ch7 NOTE 0x65,ch7 NOTE 0x66,
+,,button,0x47,ch1|ch3 NOTE 0x42,ch1|ch3 NOTE 0x63,
+Left deck SHIFT,left,button,0x48,ch1|ch3 NOTE 0x3F,ch1|ch3 NOTE 0x3F,key matrix
+Left deck PLAY,left,button,0x49,ch1|ch3 NOTE 0x0B,ch1|ch3 NOTE 0x47,name from the message (standard Pioneer note)
+Left deck CUE,left,button,0x4A,ch1|ch3 NOTE 0x0C,ch1|ch3 NOTE 0x48,name from the message (standard Pioneer note)
+Left deck SYNC,left,button,0x4B,ch1|ch3 NOTE 0x58,ch1|ch3 NOTE 0x58,key matrix
+Left deck MASTER,left,button,0x4C,ch1|ch3 NOTE 0x5C,ch1|ch3 NOTE 0x5C,key matrix
+Left deck QUANTIZE,left,button,0x4D,ch1|ch3 NOTE 0x35,ch1|ch3 NOTE 0x39,key matrix
+Left deck GRID AD,left,button,0x4E,ch1|ch3 NOTE 0x79,ch1|ch3 NOTE 0x64,key matrix
+Left deck GRID SLIDE,left,button,0x4F,ch1|ch3 NOTE 0x0A,ch1|ch3 NOTE 0x65,key matrix
+Left deck SLIP,left,button,0x50,ch1|ch3 NOTE 0x40,ch1|ch3 NOTE 0x40,key matrix
+Left deck DECK 1,left,button,0x51,ch1 NOTE 0x72,ch1 NOTE 0x73,key matrix
+Left deck DECK 3,left,button,0x52,ch3 NOTE 0x72,ch3 NOTE 0x73,key matrix
+Left deck jog touch,left,button,0x53,ch1|ch3 NOTE 0x36,ch1|ch3 NOTE 0x67,name from the message (standard Pioneer note)
+Left deck VINYL,left,button,0x54,ch1|ch3 NOTE 0x17,ch1|ch3 NOTE 0x17,key matrix
+Left deck MASTER TEMPO,left,button,0x55,ch1|ch3 NOTE 0x1A,ch1|ch3 NOTE 0x60,key matrix
+Left deck TEMPO RESET,left,button,0x56,ch1|ch3 NOTE 0x21,ch1|ch3 NOTE 0x21,key matrix
+Left deck AUTO LOOP,left,button,0x57,ch1|ch3 NOTE 0x14,ch1|ch3 NOTE 0x50,key matrix
+Left deck LOOP 1/2X,left,button,0x58,ch1|ch3 NOTE 0x12,ch1|ch3 NOTE 0x61,key matrix
+Left deck LOOP 2X,left,button,0x59,ch1|ch3 NOTE 0x13,ch1|ch3 NOTE 0x62,key matrix
+Left deck LOOP IN,left,button,0x5A,ch1|ch3 NOTE 0x10,ch1|ch3 NOTE 0x4C,key matrix
+Left deck LOOP OUT,left,button,0x5B,ch1|ch3 NOTE 0x11,ch1|ch3 NOTE 0x4D,key matrix
+Left deck REC,left,button,0x5C,ch1|ch3 NOTE 0x4A,ch1|ch3 NOTE 0x5A,key matrix
+Left deck START,left,button,0x5D,ch1|ch3 NOTE 0x4B,ch1|ch3 NOTE 0x5B,key matrix
+Left deck CAPTURE,left,button,0x5E,ch1|ch3 NOTE 0x49,ch1|ch3 NOTE 0x59,key matrix
+Left deck PARAMETER 1,left,button,0x5F,ch1|ch3 NOTE 0x24,ch1|ch3 NOTE 0x01,key matrix
+Left deck PARAMETER 2,left,button,0x60,ch1|ch3 NOTE 0x2C,ch1|ch3 NOTE 0x09,key matrix
+Left deck HOT CUE mode,left,button,0x61,ch1|ch3 NOTE 0x1B,ch1|ch3 NOTE 0x69,key matrix
+Left deck ROLL mode,left,button,0x62,ch1|ch3 NOTE 0x1E,ch1|ch3 NOTE 0x6B,key matrix
+Left deck SLICER mode,left,button,0x63,ch1|ch3 NOTE 0x20,ch1|ch3 NOTE 0x6D,key matrix
+Left deck SAMPLER mode,left,button,0x64,ch1|ch3 NOTE 0x22,ch1|ch3 NOTE 0x6F,key matrix
+,,button,0x65,ch1|ch3 NOTE 0x74,ch1|ch3 NOTE 0x74,
+,,button,0x66,ch1|ch3 NOTE 0x75,ch1|ch3 NOTE 0x53,
+,,button,0x67,ch1|ch3 NOTE 0x76,ch1|ch3 NOTE 0x5D,
+,,button,0x68,ch1|ch3 NOTE 0x77,ch1|ch3 NOTE 0x5E,
+,,button,0x69,ch1|ch3 NOTE 0x78,ch1|ch3 NOTE 0x5F,
+Left screen touch,screens,button,0x6A,ch7 NOTE 0x79,ch7 NOTE 0x79,matches a live capture
+,,button,0x6B,ch2|ch4 NOTE 0x41,ch2|ch4 NOTE 0x41,
+,,button,0x6C,ch7 NOTE 0x65,ch7 NOTE 0x66,
+,,button,0x6D,ch2|ch4 NOTE 0x42,ch2|ch4 NOTE 0x63,
+Right deck SHIFT,right,button,0x6E,ch2|ch4 NOTE 0x3F,ch2|ch4 NOTE 0x3F,key matrix
+Right deck PLAY,right,button,0x6F,ch2|ch4 NOTE 0x0B,ch2|ch4 NOTE 0x47,name from the message (standard Pioneer note)
+Right deck CUE,right,button,0x70,ch2|ch4 NOTE 0x0C,ch2|ch4 NOTE 0x48,name from the message (standard Pioneer note)
+Right deck SYNC,right,button,0x71,ch2|ch4 NOTE 0x58,ch2|ch4 NOTE 0x58,key matrix
+Right deck MASTER,right,button,0x72,ch2|ch4 NOTE 0x5C,ch2|ch4 NOTE 0x5C,key matrix
+Right deck QUANTIZE,right,button,0x73,ch2|ch4 NOTE 0x35,ch2|ch4 NOTE 0x39,key matrix
+Right deck GRID AD,right,button,0x74,ch2|ch4 NOTE 0x79,ch2|ch4 NOTE 0x64,key matrix
+Right deck GRID SLIDE,right,button,0x75,ch2|ch4 NOTE 0x0A,ch2|ch4 NOTE 0x65,key matrix
+Right deck SLIP,right,button,0x76,ch2|ch4 NOTE 0x40,ch2|ch4 NOTE 0x40,key matrix
+Right deck DECK 1,right,button,0x77,ch2 NOTE 0x72,ch2 NOTE 0x73,key matrix
+Right deck DECK 3,right,button,0x78,ch4 NOTE 0x72,ch4 NOTE 0x73,key matrix
+Right deck jog touch,right,button,0x79,ch2|ch4 NOTE 0x36,ch2|ch4 NOTE 0x67,name from the message (standard Pioneer note)
+Right deck VINYL,right,button,0x7A,ch2|ch4 NOTE 0x17,ch2|ch4 NOTE 0x17,key matrix
+Right deck MASTER TEMPO,right,button,0x7B,ch2|ch4 NOTE 0x1A,ch2|ch4 NOTE 0x60,key matrix
+Right deck TEMPO RESET,right,button,0x7C,ch2|ch4 NOTE 0x21,ch2|ch4 NOTE 0x21,key matrix
+Right deck AUTO LOOP,right,button,0x7D,ch2|ch4 NOTE 0x14,ch2|ch4 NOTE 0x50,key matrix
+Right deck LOOP 1/2X,right,button,0x7E,ch2|ch4 NOTE 0x12,ch2|ch4 NOTE 0x61,key matrix
+Right deck LOOP 2X,right,button,0x7F,ch2|ch4 NOTE 0x13,ch2|ch4 NOTE 0x62,key matrix
+Right deck LOOP IN,right,button,0x80,ch2|ch4 NOTE 0x10,ch2|ch4 NOTE 0x4C,key matrix
+Right deck LOOP OUT,right,button,0x81,ch2|ch4 NOTE 0x11,ch2|ch4 NOTE 0x4D,key matrix
+Right deck REC,right,button,0x82,ch2|ch4 NOTE 0x4A,ch2|ch4 NOTE 0x5A,key matrix
+Right deck START,right,button,0x83,ch2|ch4 NOTE 0x4B,ch2|ch4 NOTE 0x5B,key matrix
+Right deck CAPTURE,right,button,0x84,ch2|ch4 NOTE 0x49,ch2|ch4 NOTE 0x59,key matrix
+Right deck PARAMETER 1,right,button,0x85,ch2|ch4 NOTE 0x24,ch2|ch4 NOTE 0x01,key matrix
+Right deck PARAMETER 2,right,button,0x86,ch2|ch4 NOTE 0x2C,ch2|ch4 NOTE 0x09,key matrix
+Right deck HOT CUE mode,right,button,0x87,ch2|ch4 NOTE 0x1B,ch2|ch4 NOTE 0x69,key matrix
+Right deck ROLL mode,right,button,0x88,ch2|ch4 NOTE 0x1E,ch2|ch4 NOTE 0x6B,key matrix
+Right deck SLICER mode,right,button,0x89,ch2|ch4 NOTE 0x20,ch2|ch4 NOTE 0x6D,key matrix
+Right deck SAMPLER mode,right,button,0x8A,ch2|ch4 NOTE 0x22,ch2|ch4 NOTE 0x6F,key matrix
+,,button,0x8B,ch2|ch4 NOTE 0x74,ch2|ch4 NOTE 0x74,
+,,button,0x8C,ch2|ch4 NOTE 0x75,ch2|ch4 NOTE 0x53,
+,,button,0x8D,ch2|ch4 NOTE 0x76,ch2|ch4 NOTE 0x5D,
+,,button,0x8E,ch2|ch4 NOTE 0x77,ch2|ch4 NOTE 0x5E,
+,,button,0x8F,ch2|ch4 NOTE 0x78,ch2|ch4 NOTE 0x5F,
+Right screen touch,screens,button,0x90,ch7 NOTE 0x7B,ch7 NOTE 0x7B,matches a live capture
+Channel 1 TRIM,mixer,analog,0,ch1 CC 0x04,,name from the CC number
+Channel 2 TRIM,mixer,analog,1,ch2 CC 0x04,,name from the CC number
+Channel 3 TRIM,mixer,analog,2,ch3 CC 0x04,,name from the CC number
+Channel 4 TRIM,mixer,analog,3,ch4 CC 0x04,,name from the CC number
+,,analog,4,ch7 CC 0x04,,
+Channel 2 EQ HI,mixer,analog,5,ch1 CC 0x07,,name from the CC number
+Channel 3 EQ HI,mixer,analog,6,ch2 CC 0x07,,name from the CC number
+Channel 4 EQ HI,mixer,analog,7,ch3 CC 0x07,,name from the CC number
+Channel 4 EQ HI,mixer,analog,8,ch4 CC 0x07,,name from the CC number
+Channel 2 EQ MID,mixer,analog,9,ch1 CC 0x0B,,name from the CC number
+Channel 3 EQ MID,mixer,analog,10,ch2 CC 0x0B,,name from the CC number
+Channel 4 EQ MID,mixer,analog,11,ch3 CC 0x0B,,name from the CC number
+Channel 4 EQ MID,mixer,analog,12,ch4 CC 0x0B,,name from the CC number
+Channel 2 EQ LOW,mixer,analog,13,ch1 CC 0x0F,,name from the CC number
+Channel 3 EQ LOW,mixer,analog,14,ch2 CC 0x0F,,name from the CC number
+Channel 4 EQ LOW,mixer,analog,15,ch3 CC 0x0F,,name from the CC number
+Channel 4 EQ LOW,mixer,analog,16,ch4 CC 0x0F,,name from the CC number
+,,analog,17,ch7 CC 0x17,,
+,,analog,18,ch7 CC 0x18,,
+,,analog,19,ch7 CC 0x19,,
+,,analog,20,ch7 CC 0x1A,,
+,,analog,21,ch7 CC 0x1B,,
+,,analog,22,ch7 CC 0x1C,,
+Channel 1 fader,mixer,analog,23,ch1 CC 0x13,,name from the CC number
+Channel 2 fader,mixer,analog,24,ch2 CC 0x13,,name from the CC number
+Channel 3 fader,mixer,analog,25,ch3 CC 0x13,,name from the CC number
+Channel 4 fader,mixer,analog,26,ch4 CC 0x13,,name from the CC number
+Sampler volume,mixer,analog,27,ch7 CC 0x03,ch7 CC 0x69,name from the CC number
+Crossfader,mixer,analog,28,ch7 CC 0x1F,,name from the CC number
+,,analog,29,ch7 CC 0x07,,
+,,analog,30,ch7 CC 0x0B,,
+,,analog,31,ch7 CC 0x0F,,
+,,analog,32,ch7 CC 0x13,,
+,,analog,33,ch7 CC 0x16,,
+,,analog,34,ch7 CC 0x1E,,
+,,analog,35,ch7 CC 0x1D,,
+,,analog,36,ch7 CC 0x0C,,
+,,analog,37,ch7 CC 0x0D,,
+,,analog,38,ch7 CC 0x09,,
+,,analog,39,ch7 CC 0x0A,,
+,,analog,40,ch7 CC 0x08,,
+FX unit 1 knob 1,left,analog,41,ch5 CC 0x02,ch5 CC 0x12,name from the CC number
+FX unit 1 knob 2,left,analog,42,ch5 CC 0x04,ch5 CC 0x14,name from the CC number
+FX unit 1 knob 3,left,analog,43,ch5 CC 0x06,ch5 CC 0x16,name from the CC number
+,,analog,44,ch5 CC 0x18,ch5 CC 0x38,
+FX unit 2 knob 1,right,analog,45,ch6 CC 0x02,ch6 CC 0x12,name from the CC number
+FX unit 2 knob 2,right,analog,46,ch6 CC 0x04,ch6 CC 0x14,name from the CC number
+FX unit 2 knob 3,right,analog,47,ch6 CC 0x06,ch6 CC 0x16,name from the CC number
+,,analog,48,ch6 CC 0x18,ch6 CC 0x38,
+,,analog,49,ch1|ch3 CC 0x00,,
+Left deck tempo slider,left,analog,50,ch1|ch3 CC 0x00,ch1|ch3 CC 0x05,name from the CC number
+,,analog,51,ch1|ch3 CC 0x00,ch1|ch3 CC 0x05,
+,,analog,52,ch5 CC 0x08,,
+,,analog,61,ch2|ch4 CC 0x00,,
+Right deck tempo slider,right,analog,62,ch2|ch4 CC 0x00,ch2|ch4 CC 0x05,name from the CC number
+,,analog,63,ch2|ch4 CC 0x00,ch2|ch4 CC 0x05,
+,,analog,64,ch6 CC 0x08,,

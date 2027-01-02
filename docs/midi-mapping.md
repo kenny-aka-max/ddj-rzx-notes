@@ -98,6 +98,24 @@ small linear correction needed in practice).
 | SYNC lit | **Note 0x58**, channel = deck-1, 127=on/0=off |
 | MASTER lit | **Note 0x5C**, channel = deck-1, 127=on/0=off |
 
+## Full button and knob map (from firmware analysis)
+
+[`data/control-map.csv`](../data/control-map.csv) lists the message for
+each button, knob and fader, plain and with SHIFT. It comes from static
+analysis of the tables the unit uses to build its MIDI output, so it is
+**not confirmed by capture** except where it matches the tables above.
+
+- Channels in that file are numbered **1-16**. `ch1|ch3` means the left
+  deck, whichever of decks 1 and 3 is selected; `ch2|ch4` the right deck.
+- 14-bit controls are listed by their MSB CC (the LSB is CC + 32).
+- The `name_basis` column says how each name is known. Entries without a
+  name have a known message but no known physical control yet.
+- Not in the file: jog rotation, the dual-deck view notes, the layout
+  toggle, performance pads and lights.
+
+To check it on a real unit, see
+[`tools/rzx_map_capture.py`](../tools/rzx_map_capture.py).
+
 ## Audio channel routing
 
 See [`audio-routing.md`](audio-routing.md) for how the unit's
@@ -170,10 +188,9 @@ table above was - treat them as a good starting point, not gospel:
 
 ## What's still unknown
 
-- A full one-to-one mapping from every physical button/pad/encoder to
-  its exact note/CC number is not complete - there are roughly 70+
-  distinct values involved in the full control surface and only a
-  handful have been isolated and confirmed one at a time so far.
+- Most of the control map above has not been checked on a real unit, and
+  part of it still has messages without a physical control name.
+- Which message lights which lamp, beyond SYNC and MASTER.
 - Whether/how a connecting host is expected to identify itself before
   the full control set is "unlocked" - see
   [`security-handshake.md`](security-handshake.md). (Testing suggests
