@@ -102,6 +102,14 @@ familiar with the XDJ-RX's own (separately documented, e.g. by the
 [xdj-rx-tools](https://github.com/thomas-alrek/xdj-rx-tools) project)
 internals will recognize a lot of this unit.
 
+### XDJ-XZ: a different mixer processor
+
+The related XDJ-XZ shares the real-time OS family, but its "mixer" processor is
+not an AM335x. It is a Renesas SH-2A part (SH7268/SH7269 group, big-endian), as
+are its two jog-display controllers; its panel controllers are M16C. Pioneer's
+published GPL kernel source for that product names them in its board file. Do
+not expect AM3352 findings about this processor to carry over.
+
 ## Why this matters for interoperability
 
 Any third-party control-surface mapping only ever talks to the

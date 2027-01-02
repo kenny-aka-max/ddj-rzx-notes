@@ -1,8 +1,99 @@
 # DDJ-RZX Reverse Engineering Notes
 
-Independent, unofficial research notes on the Pioneer DJ **DDJ-RZX**
-controller/mixer, written from static and dynamic analysis of the
-unit's publicly-downloadable firmware updater and live, read-only
+Unofficial projects for the Pioneer DJ **DDJ-RZX** controller/mixer: get its
+screens working with rekordbox 7, try them without the hardware, and understand
+how the unit works inside.
+
+## Where to go
+
+| I want to... | Go to |
+|---|---|
+| Use the controller's screens with rekordbox 7 | [**rekordbox 7 screens**](rb7-screens/README.md) |
+| See those screens on my PC, without the controller | [**Screen emulator**](rb7-screens/tools/README.md) |
+| Run the unit's own firmware on my PC | [**QEMU emulator**](emulation-tool/README.md) |
+| Understand how the hardware and firmware work | [**How it works**](docs/README.md) |
+| Use the test utilities and raw data | [**Tools and data**](tools/README.md) |
+
+---
+
+## rekordbox 7 screens
+
+rekordbox 7 does not drive this controller's three screens. This plugin does,
+from one small DLL placed beside `rekordbox.exe`. Current version: **v2.3.2**,
+tested and working on a real DDJ-RZX with rekordbox 7.3.0.
+
+<p>
+<img src="docs/images/rb7-v23-cdj-middle-2deck.jpg" alt="CDJ-3000 theme, middle screen" width="49%">
+<img src="docs/images/rb7-v23-rzx-middle.jpg" alt="RZX theme, middle screen" width="49%">
+<img src="docs/images/rb7-v23-browse.jpg" alt="Track list with artwork and star ratings" width="49%">
+<img src="docs/images/rb7-v23-rzx-side-pads.jpg" alt="RZX theme, pads" width="49%">
+</p>
+
+Waveforms for 2 or 4 decks, phrase analysis, track browser with key match, pads
+and FX on the side screens, stem controls, two themes and on-screen settings.
+
+**[Download](../../releases/latest)** ·
+[Install](rb7-screens/README.md#install) ·
+[All screenshots](rb7-screens/README.md#screenshots) ·
+[Settings and controls](rb7-screens/docs/SETTINGS.md) ·
+[**Everything about the plugin**](rb7-screens/README.md)
+
+> Loading a DLL into rekordbox is not supported by its maker: read
+> [the risk note](rb7-screens/README.md#risk) before using it.
+
+## Screen emulator
+
+A small Python window that stands in for the three screens, so the plugin can be
+tried with no controller connected. Mouse clicks act as touches.
+
+<img src="docs/images/rb7-screens-emulator.png" alt="The three screens in the screen emulator" width="100%">
+
+**[How to run it](rb7-screens/tools/README.md)**
+
+## QEMU emulator
+
+Runs the unit's **real, unmodified** player program under QEMU and presents it
+to your PC as a USB device. VirtualDJ works with it fully; rekordbox 6 only
+experimentally. You need your own copy of the firmware and key.
+
+<p>
+<img src="docs/images/rekordbox6-tracks-playing.png" alt="rekordbox 6 driving the emulated unit" width="49%">
+<img src="docs/images/mode-demo-three-screens.png" alt="The unit's built-in demo mode" width="49%">
+</p>
+
+**[Quick start and screenshots](emulation-tool/README.md)** ·
+[how it was built](docs/emulation.md)
+
+## How the hardware and firmware work
+
+The DDJ-RZX is two computers in one box: an ARM chip running a real-time system
+(controls, MIDI, audio) and a second one running Linux (the three screens). The
+research notes cover the protocols between them and the PC.
+
+**[Overview and all documents](docs/README.md)**
+
+## Tools and data
+
+A screen and MIDI test utility, a firmware update decryptor (bring your own
+file and key), and panel and task tables.
+
+**[Tools and data](tools/README.md)**
+
+---
+
+## Status
+
+The rekordbox 7 screens are released and working (v2.3.2). The hardware research
+is a work in progress: Sections may be incomplete or get corrected as
+testing continues. Contributions / corrections from anyone else
+reverse-engineering this or sibling hardware (XDJ-RX, CDJ-3000, etc.)
+are welcome - please open an issue or PR with what you've
+independently confirmed.
+
+## About this repository
+
+Independent, unofficial research notes, written from static and dynamic analysis
+of the unit's publicly-downloadable firmware updater and live, read-only
 observation of a personally-owned unit. The goal is **interoperability
 and preservation** - understanding the control surface, network
 protocols, and platform well enough that third-party software
@@ -14,66 +105,6 @@ This repository follows the same spirit as other community hardware
 research projects for Pioneer DJ / AlphaTheta gear, such as
 [xdj-rx-tools](https://github.com/thomas-alrek/xdj-rx-tools) for the
 XDJ-RX.
-
-## The DDJ-RZX screens under rekordbox 7
-
-rekordbox 7 does not drive this controller's three screens.
-[`rb7-screens/`](rb7-screens/) does, from one small DLL placed beside
-`rekordbox.exe`. Current version: **v2.3.2**, tested and working on a real
-DDJ-RZX with rekordbox 7.3.0.
-
-**[Download the latest release](../../releases/latest)** ·
-[install guide](rb7-screens/README.md#install) ·
-[all screenshots](rb7-screens/README.md#screenshots) ·
-[settings and controls](rb7-screens/docs/SETTINGS.md)
-
-<p>
-<img src="docs/images/rb7-v23-cdj-middle-2deck.jpg" alt="CDJ-3000 theme, middle screen" width="49%">
-<img src="docs/images/rb7-v23-cdj-side-left.jpg" alt="CDJ-3000 theme, side screen" width="49%">
-<img src="docs/images/rb7-v23-rzx-middle.jpg" alt="RZX theme, middle screen" width="49%">
-<img src="docs/images/rb7-v23-browse.jpg" alt="Track list with artwork and star ratings" width="49%">
-<img src="docs/images/rb7-v23-rzx-side-pads.jpg" alt="RZX theme, pads" width="49%">
-<img src="docs/images/rb7-v23-settings.jpg" alt="On-screen settings" width="49%">
-<img src="docs/images/rb7-v231-phrases-cdj.jpg" alt="Phrase analysis, CDJ-3000 theme" width="49%">
-<img src="docs/images/rb7-v231-phrases-rzx.jpg" alt="Phrase analysis, RZX theme" width="49%">
-</p>
-
-**What it does**
-
-- **Two themes:** the RZX look (default) or a CDJ-3000 style one, dark or light.
-- **Waveforms:** 2 or 4 decks, horizontal or vertical, with beat phase, bars
-  count, SYNC and MASTER, artwork and track overviews.
-- **Phrase analysis:** intro, verse, chorus and the rest under the side screens'
-  small waveforms; can be switched off.
-- **Browser:** tracks with artwork, artist, BPM, key and star ratings; folders,
-  playlists and Collection columns.
-- **Side screens:** hot and memory cues, Pad FX, sampler names, beat jump,
-  BEAT FX, RELEASE FX, time, tempo, loop and needle search.
-- **Stems:** vocal, instrument, bass and drums by knob or touch; three of them
-  also from the Beat FX knobs, ON buttons and Release FX lever.
-- **Key match:** keys that mix are green in the track list.
-- **Sound Color FX:** the SINGLE and MULTI buttons and their menus, with the
-  selected effect highlighted; Combo FX and Sampler Repeat touch pads.
-- **Settings on the screen:** tap the gear on the middle screen. They are kept
-  when you update.
-
-**Install:** close rekordbox, unzip the release, run `install.bat`, choose your
-version and `I`. Start rekordbox in Performance mode and turn LINK on. To update,
-remove (`U`) first, then install.
-
-**Other versions:** maps for rekordbox 7.3.0 and 7.2.20 are built in (the v2.3
-additions have not been tried on 7.2.20). For another version see the
-[mapping guide](rb7-screens/docs/REMAPPING.md), written so an AI assistant can
-follow it, and the [data map](rb7-screens/docs/DATA-MAP.md).
-
-**No controller?** The included emulator shows the screens on your PC.
-
-Loading a DLL into rekordbox is not supported by its maker: read
-[the risk note](rb7-screens/README.md#risk) before using it.
-
-It records the memory offsets and class names of rekordbox needed for
-interoperability, and includes no rekordbox or firmware files or code.
-Its code is [MIT-licensed](rb7-screens/LICENSE).
 
 ## Legal / safety notice
 
@@ -100,6 +131,9 @@ Its code is [MIT-licensed](rb7-screens/LICENSE).
   the device works before any of this knowledge is lost). This is the
   same legal basis long-recognized for reverse-engineering consumer
   hardware for interoperability (e.g. 17 U.S.C. §1201(f) in the US).
+- The rekordbox 7 screens record the memory offsets and class names of
+  rekordbox needed for interoperability, and include no rekordbox or firmware
+  files or code. Their code is [MIT-licensed](rb7-screens/LICENSE).
 - If you build or run anything based on these notes, **do it only on
   hardware you own**, and understand that interacting with the
   device's serial console, test modes, or network services as
@@ -109,44 +143,6 @@ Its code is [MIT-licensed](rb7-screens/LICENSE).
   purchased media, access someone else's hardware without permission,
   or recover someone else's credentials. It is about making your own,
   legally-owned DJ controller more open.
-
-## What's in here
-
-| Doc | Covers |
-|---|---|
-| [`docs/hardware-overview.md`](docs/hardware-overview.md) | The two-SoC architecture (AM335x "RTOS" side + i.MX6 "Linux/GUI" side), the panel micro, DSP, and how they fit together |
-| [`docs/midi-mapping.md`](docs/midi-mapping.md) | The controller's MIDI control-surface mapping - pads, jogs, mixer, FX, touch screens, view/LED controls |
-| [`docs/network-protocol.md`](docs/network-protocol.md) | The USB-network link, its ports, and the `PDJ-Netsearch` device-discovery beacon |
-| [`docs/screen-protocol.md`](docs/screen-protocol.md) | **Fully solved and confirmed on hardware**: the per-screen image wire protocol, including a working recipe for driving all three screens independently of any official software |
-| [`docs/security-handshake.md`](docs/security-handshake.md) | The host-authentication handshake used by DJ software talking to the unit over MIDI SysEx - documented for interoperability, cross-confirmed by two independent reverse-engineering efforts |
-| [`docs/audio-routing.md`](docs/audio-routing.md) | How External Mixer Mode routes USB audio channels, and how the unit presents itself as an audio device to Windows |
-| [`docs/test-mode.md`](docs/test-mode.md) | The factory/service diagnostic menu found in the RTOS firmware, and how the unit decides whether to boot into it |
-| [`docs/shell-access.md`](docs/shell-access.md) | The Linux side's serial-console login path - what's there and what it would take to use it, without providing any credential |
-| [`docs/firmware-decryption.md`](docs/firmware-decryption.md) | The update-file container format, and where the decryption key would need to come from (not provided here) |
-| [`docs/config-utility-protocol.md`](docs/config-utility-protocol.md) | Pioneer's own DDJ-RZX Setting Utility's wire protocol - plain USB vendor control transfers, not HID, with a live-captured "set value" command |
-| [`docs/emulation.md`](docs/emulation.md) | Running the real, unmodified i.MX6/Linux player binary under QEMU, plus a USB/IP virtual device that gets real DJ software to recognize and drive it - full support (screens, MIDI handshake, LED feedback) on VirtualDJ via a one-command launcher ([`emulation-tool/`](emulation-tool/)); rekordbox 6 gets its screens working too, through two separate experimental, manual-only approaches, each with its own open issues - with reproduction steps for all of it |
-
-### Screenshots: real rekordbox 6 driving the emulated unit's screens
-
-Produced through the experimental, manual-only rekordbox approaches
-described in [`docs/emulation.md`](docs/emulation.md#rekordbox-6-experimental-manual-only-two-partial-approaches) -
-not run by the main launcher. No modification to rekordbox or the firmware - this is the unmodified
-player binary (`lcdapp`) running under QEMU, being driven by an
-unmodified rekordbox 6.
-
-<p>
-<img src="docs/images/rekordbox6-usb-detected.png" alt="rekordbox 6 detecting the emulated DDJ-RZX" width="32%">
-<img src="docs/images/rekordbox6-idle-decks.png" alt="Idle deck screens, no track loaded" width="32%">
-<img src="docs/images/rekordbox6-tracks-playing.png" alt="Two tracks loaded and playing, live waveforms" width="32%">
-</p>
-
-The unit's own `MODE_DEMO` - the built-in marketing demo loop, unrelated to
-any DJ software - runs correctly too, firmware-driven only (see
-[`docs/emulation.md`](docs/emulation.md#part-2-the-spi-bridge-protocol-imx6-am3352)):
-
-<p>
-<img src="docs/images/mode-demo-three-screens.png" alt="The unit's own built-in MODE_DEMO marketing demo loop, running across all three screens" width="100%">
-</p>
 
 ## What's *not* in here (on purpose)
 
@@ -166,20 +162,3 @@ reverse-engineered the same protocols from the official applications'
 own side - arriving at the same answers from the opposite direction,
 which is a big part of why those two docs can be stated with high
 confidence.
-
-## Tools & Data
-
-- [`tools/ddj_rzx_rgb_midi.py`](tools/ddj_rzx_rgb_midi.py) — Standalone PC test utility that performs the SysEx handshake/keepalive (derived from wire-protocol analysis of USB/MIDI traffic for interoperability, not from firmware binaries), sends solid Red/Green/Blue 800×480 `DrawVideo` frames to the three screens, and renders pressed MIDI button/control addresses on the middle screen (pass `--no-handshake` to ride alongside Rekordbox/VirtualDJ).
-- [`tools/ddj_rzx_update_decrypt.py`](tools/ddj_rzx_update_decrypt.py) — Decrypts your own, lawfully-downloaded `DDJRZX.UPD` (or sibling-product) update container into its plain ISO 9660 image, implementing exactly the algorithm [`docs/firmware-decryption.md`](docs/firmware-decryption.md) documents. Takes your firmware file and your own key file as command-line paths - this repository does not ship, embed, or derive either; put them anywhere on disk (a scratch folder outside this repo is good practice) and pass their paths with `--firmware`/`--key`.
-- [`docs/panel-link-protocol.md`](docs/panel-link-protocol.md) — AM3352 ↔ M16C/64A panel-MCU clocked-serial protocol (147 switches, 42 analog channels, 4 relative-motion channels, LED bitmaps).
-- [`data/keymatrix_left.tsv`](data/keymatrix_left.tsv) & [`data/keymatrix_right.tsv`](data/keymatrix_right.tsv) — Panel-MCU key-matrix scan tables (frame offset/bit, column, sense port/pin, and ARM global address).
-- [`data/task_table_le.csv`](data/task_table_le.csv) — RTOS task table extracted from the AM3352 firmware.
-
-## Status
-
-The rekordbox 7 screens are released and working (v2.3.2). The hardware research
-is a work in progress: Sections may be incomplete or get corrected as
-testing continues. Contributions / corrections from anyone else
-reverse-engineering this or sibling hardware (XDJ-RX, CDJ-3000, etc.)
-are welcome - please open an issue or PR with what you've
-independently confirmed.

@@ -9,6 +9,47 @@ running rekordbox and draws its own 800x480 screens for the controller.
 Unofficial. Not affiliated with Pioneer DJ / AlphaTheta. The artwork on the
 screens is drawn by this code; it contains no Pioneer or rekordbox files or code.
 
+[← Project front page](../README.md)
+
+**[Download](../../../releases/latest)** · [Features](#what-you-get) · [Install](#install) ·
+[Screenshots](#screenshots) · [Settings and controls](docs/SETTINGS.md) · [Screen emulator](tools/README.md) ·
+[Status](#status) · [More documents](#documentation) · [Risk](#risk)
+
+## What you get
+- Two themes: the RZX look (default) and a CDJ-3000 style one, dark or light.
+- Settings on the screen (the gear on the middle screen): theme, song title,
+  beat phase, pad colours, time and key display, track list stars and more.
+- Middle screen: scrolling waveforms for 2 or 4 decks, horizontal or vertical,
+  with SYNC/MASTER; track browser with artist, BPM, key, genre, album, rating, comment, and the
+  folder path at the top.
+- Browsing: the track list you are looking at, folders and playlists, and the
+  Collection columns (Date Added, Genre, Artist, Album and their sublevels).
+- Stems (when stem separation is on in rekordbox): a stem screen on each side,
+  by knob or touch, and from the Beat FX knobs, ON buttons and Release FX lever.
+- Key match: keys that mix with the current track are green in the track list.
+- Side screens: the pads of the selected mode (hot cue names and colours, Pad
+  FX, sampler names, beat jump), BEAT FX selectors, RELEASE FX, time, tempo,
+  BPM, loop, overview with hot and memory cues; track info, memory cue list,
+  Combo FX and Sampler Repeat X/Y pages.
+- Touch: pads, FX choice, needle search, quantize, master, key lock, tempo range.
+- Phrase analysis (intro, verse, chorus and more) under the side screens' small
+  waveforms; can be switched off.
+- Beat phase, bar count, artwork and track overviews; Sound Color FX menus.
+- Settings are kept when you update.
+
+**Every setting and control: [SETTINGS](docs/SETTINGS.md).**
+
+## Install
+Download the zip from Releases, unzip, then:
+- **rekordbox 7.3.0 or 7.2.20:** close rekordbox, run `install.bat`, pick the
+  version, `I`. Start rekordbox in Performance mode and turn LINK on.
+- **Another version:** see [docs/REMAPPING.md](docs/REMAPPING.md) or the
+  `README.txt` in the zip.
+
+Updating: remove, then install. Remove with `install.bat`, `U`; your `rzx.ini`
+is kept. A rekordbox update installs into a new folder,
+so it starts clean.
+
 ## Screenshots
 
 ### New in v2.3.2
@@ -59,36 +100,6 @@ Drawn by this code with made-up tracks.
 | ![4 stems](../docs/images/rb7-stems-4.jpg) | ![3 stems](../docs/images/rb7-stems-3.jpg) |
 | Stems, 4-stem setting | Stems, 3-stem setting |
 
-## What you get
-- Two themes: the RZX look (default) and a CDJ-3000 style one, dark or light.
-- Settings on the screen (the gear on the middle screen): theme, song title,
-  beat phase, pad colours, time and key display, track list stars and more.
-- Middle screen: scrolling waveforms for 2 or 4 decks, horizontal or vertical,
-  with SYNC/MASTER; track browser with artist, BPM, key, genre, album, rating, comment, and the
-  folder path at the top.
-- Browsing: the track list you are looking at, folders and playlists, and the
-  Collection columns (Date Added, Genre, Artist, Album and their sublevels).
-- Stems (when stem separation is on in rekordbox): a stem screen on each side,
-  by knob or touch, and from the Beat FX knobs, ON buttons and Release FX lever.
-- Key match: keys that mix with the current track are green in the track list.
-  **Every setting and control: [SETTINGS](docs/SETTINGS.md).**
-- Side screens: the pads of the selected mode (hot cue names and colours, Pad
-  FX, sampler names, beat jump), BEAT FX selectors, RELEASE FX, time, tempo,
-  BPM, loop, overview with hot and memory cues; track info, memory cue list,
-  Combo FX and Sampler Repeat X/Y pages.
-- Touch: pads, FX choice, needle search, quantize, master, key lock, tempo range.
-
-## Install
-Download the zip from Releases, unzip, then:
-- **rekordbox 7.3.0 or 7.2.20:** close rekordbox, run `install.bat`, pick the
-  version, `I`. Start rekordbox in Performance mode and turn LINK on.
-- **Another version:** see [docs/REMAPPING.md](docs/REMAPPING.md) or the
-  `README.txt` in the zip.
-
-Updating: remove, then install. Remove with `install.bat`, `U`; your `rzx.ini`
-is kept. A rekordbox update installs into a new folder,
-so it starts clean.
-
 ## Browsing
 - Turn the browse knob: the middle screen shows what rekordbox is moving through.
 - **BACK:** the Collection columns, if the Collection tab is open. Again: one
@@ -115,16 +126,8 @@ see [SETTINGS](docs/SETTINGS.md#stems). There you can tap a name to cut it, slid
 FADE it back.
 
 ## Try it without the controller
-The emulator shows the three screens in a window on the same PC.
-
-1. Install Python and Pillow (`pip install pillow`).
-2. With `version.dll` installed, run `preview.bat` (in the zip), or
-   `python tools/preview.py`.
-3. Start rekordbox in Performance mode and load a track.
-
-Click and drag stand in for touch. Click the deck number box to change a side
-screen's page. There are no controller buttons, so pad modes cannot be switched.
-Close the emulator before using the real controller.
+The [screen emulator](tools/README.md) shows the three screens in a window on the
+same PC, with no controller connected.
 
 ## Status
 | | |

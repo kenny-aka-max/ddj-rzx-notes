@@ -141,15 +141,13 @@ involved:
 
 ![The unit's own built-in MODE_DEMO marketing demo loop, running across all three screens](images/mode-demo-three-screens.png)
 
-`MODE_SERVICE` still renders blank - but this is now understood rather
-than just observed: the player's own screen-content function that would
-push imagery for the other states has explicit cases for three of the
-five numeric states and an unconditional "do nothing" fallthrough for
-everything else, state 1 (`MODE_SERVICE`) included. It isn't a missing
-asset or a timing gate this testing failed to trigger - that particular
-function simply has no code path for this state at all. Whether some
-*other*, not-yet-located function handles it under a different trigger
-(a dedicated service-mode entry sequence, say) is still open.
+`MODE_SERVICE` rendered blank in that sweep for the same reason as
+`MODE_UTILITY`: nothing had been sent to draw. Its centre screen is a
+two-column menu filled from the same 208-byte menu record. Fed a record
+through the stand-in, the unmodified player draws it (title and rows with
+values); the side screens are deliberately left black in this mode. An earlier
+version of this page said the player had no code for this state, which was
+wrong. See [`test-mode.md`](test-mode.md) for the menu on a real unit.
 
 ## Part 3: getting real DJ software to recognize the emulated unit
 
@@ -374,13 +372,12 @@ issues:
 - **rekordbox 6 isn't a finished, clean recipe either way** - both
   approaches above are experimental and manual-only, not run by
   `boot_ddjrzx.sh`. Approach A crashes rekordbox on the side screens;
-  Approach B's six-screen stream isn't stable long-term (~100 seconds
-  before stopping) and carries a driver-stability caution of its own.
+  Approach B's six-screen stream has stayed up for over 18 minutes, as long as
+  the discovery beacon keeps being answered, but carries a driver-stability
+  caution of its own.
   Neither gets rekordbox's MIDI control surface working.
-- `MODE_SERVICE` (Part 2) still renders blank - now root-caused to one
-  specific draw function never having a code path for this state, though
-  whether another function handles it under a different trigger is still
-  open.
+- `MODE_SERVICE` (Part 2) draws a menu when fed a record, but the real menu's
+  contents come from the AM3352 side, which is not run here.
 
 None of this is a dead end - each is a scoped, understood next step, not a
 wall. The fact that both of the two most popular third-party DJ
@@ -414,7 +411,9 @@ guide does not provide firmware, keys, or any extracted binary.
    ```
    to get a patched `qemu-system-arm`, a stock Linux 6.12 guest kernel
    built with clang/lld, and the base stand-in library built with Zig.
-3. **Add a model profile.** Under `models/`, a profile for this controller
+3. **Add the model profile.** It is included as
+   [`ddjrzx.conf`](../emulation-tool/ddjrzx.conf); `boot_ddjrzx.sh` copies it under
+   `models/` for you. It
    sets (at minimum): `MODEL_FAMILY=i.MX6`, `MODEL_PLATFORM=linux`,
    `MODEL_LINUX_FAMILY=imx6-pdj`, `MODEL_LAUNCH=vm`, `MODEL_GUEST_ARCH=arm`,
    player path `/root/pdj/lcdapp`, your firmware file's name and SHA-256,
@@ -426,16 +425,14 @@ guide does not provide firmware, keys, or any extracted binary.
    `tsc` rows for the touch controllers, plus the generic `imx6-pdj` family
    rows for GPIO/udev/etc.).
 4. **Custom device kinds.** Two device "kinds" are specific to this
-   controller and aren't part of the upstream framework out of the box:
-   `spidev` (serves `/dev/spidev2.0`, implementing the frame-length/CRC
-   behavior from Part 2) and `ipu` (serves `/dev/mxc_ipu`, including the
-   video-overlay compositing used in Part 3). Both are small, self-written
-   C files (a few hundred lines each) built against the framework's own
-   stand-in build system - write them against the device-access behavior
-   you decompile from your own copy of `lcdapp`, the same way this was
-   originally worked out: watch the serial console for the next device
-   call the player makes and fails on, decompile what it expected, answer
-   it, repeat.
+   controller and aren't part of the upstream framework: `spidev` (serves
+   `/dev/spidev2.0`, implementing the frame-length/CRC behavior from Part 2) and
+   `ipu` (serves `/dev/mxc_ipu`, including the video-overlay compositing used in
+   Part 3). Both are included, in
+   [`emulation-tool/standin-kinds/`](../emulation-tool/standin-kinds/), and
+   `boot_ddjrzx.sh` builds them in. They were worked out by watching the serial
+   console for the next device call the player makes and fails on, decompiling
+   what it expected, answering it, and repeating.
 5. **Set up and start.** From a fresh clone:
    ```
    ./setup.sh --model <your-model-id>
@@ -447,11 +444,9 @@ guide does not provide firmware, keys, or any extracted binary.
    `--win-size`/zoom-to-fit display option) avoids a cropped or tiny
    window.
 
-This is a from-scratch build, not a one-command script for *this*
-controller specifically - the framework's build/setup/start pipeline is
-real and reusable, but the two custom device kinds and the model profile
-are work you do yourself, following the same iterative decompile-and-serve
-process this was originally worked out with.
+These steps are what `boot_ddjrzx.sh` does for you (see
+[`emulation-tool/`](../emulation-tool/README.md)); follow them by hand to
+reproduce it on another platform or from scratch.
 
 ## Reproducing Part 3 (real DJ software attached)
 
@@ -509,5 +504,5 @@ This layer is a separate, standalone piece on top of the QEMU guest above:
 
 Neither rekordbox approach is a finished, clean recipe - see "rekordbox 6:
 experimental, manual-only, two partial approaches" above for what each one
-gets you and its own open issues (USB-MIDI, and the six-screen stream's
-long-term stability).
+gets you and its own open issues (USB-MIDI, side-screen crashes, and the
+driver-stability caution).
